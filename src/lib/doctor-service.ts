@@ -66,12 +66,12 @@ export async function staffTemplates(staff: Staff) {
     orderBy: { id: "desc" },
     include: {
       creator: { select: { display_name: true, role: true } },
-      exercises: { include: { weekdays: true, exercise: { select: { name_th: true } } } },
+      exercises: { include: { weekdays: true, exercise: { select: { code: true, name_th: true } } } },
     },
   });
 }
 export async function staffCatalog(staff: Staff) {
-  return prisma.exercise.findMany({ where: { is_active: true, module: { is_active: true }, code: staff.demo ? demoExerciseCode : { not: demoExerciseCode } }, orderBy: { sort_order: "asc" }, select: { id: true, name_th: true, supports_side_selection: true } });
+  return prisma.exercise.findMany({ where: { is_active: true, module: { is_active: true }, code: staff.demo ? demoExerciseCode : { not: demoExerciseCode } }, orderBy: { sort_order: "asc" }, select: { id: true, code: true, name_th: true, supports_side_selection: true } });
 }
 export async function staffPatientData(staff: Staff, patientId: number) {
   const profile = await staffPatient(staff, patientId);

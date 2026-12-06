@@ -34,30 +34,61 @@ function formatThaiDateFull(dateStr: string | null): string {
   }).format(date);
 }
 
-function formatTimeRange(startedAtStr: string, endedAtStr?: string, durationMinutes = 60): { timeText: string; totalText: string } {
+function formatDurationThai(totalSeconds: number | null): string {
+  if (totalSeconds === null || !Number.isFinite(totalSeconds) || totalSeconds < 0) return "ไม่ระบุ";
+  const secs = Math.round(totalSeconds);
+  if (secs < 60) return `${secs} วินาที`;
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return rem > 0 ? `${mins} นาที ${rem} วินาที` : `${mins} นาที`;
+}
+
+function formatTimeRange(
+  startedAtStr: string | null,
+  endedAtStr: string | null,
+  totalElapsedSeconds: number | null
+): { timeText: string; totalText: string } {
+  if (!startedAtStr) {
+    return { timeText: "-", totalText: `รวมเวลาฝึกจริง: ${formatDurationThai(totalElapsedSeconds)}` };
+  }
   const start = new Date(startedAtStr);
-  if (!Number.isFinite(start.getTime())) return { timeText: "-", totalText: "-" };
+  if (!Number.isFinite(start.getTime())) {
+    return { timeText: "-", totalText: `รวมเวลาฝึกจริง: ${formatDurationThai(totalElapsedSeconds)}` };
+  }
 
-  const startFormatted = new Intl.DateTimeFormat("th-TH", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Bangkok",
-  }).format(start);
+  const fmtTime = (d: Date) =>
+    new Intl.DateTimeFormat("th-TH", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Bangkok",
+    }).format(d);
 
-  const end = endedAtStr ? new Date(endedAtStr) : new Date(start.getTime() + durationMinutes * 60 * 1000);
-  const endFormatted = new Intl.DateTimeFormat("th-TH", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Bangkok",
-  }).format(end);
+  const startFormatted = fmtTime(start);
+  const end = endedAtStr
+    ? new Date(endedAtStr)
+    : totalElapsedSeconds !== null && totalElapsedSeconds > 0
+    ? new Date(start.getTime() + totalElapsedSeconds * 1000)
+    : null;
 
-  const durationMin = Math.round((end.getTime() - start.getTime()) / (60 * 1000));
+  const timeText =
+    end && Number.isFinite(end.getTime())
+      ? `เวลา ${startFormatted} น. ถึง ${fmtTime(end)} น.`
+      : `เริ่มเวลา ${startFormatted} น.`;
+
   return {
-    timeText: `เวลา ${startFormatted} น. ถึง ${endFormatted} น.`,
-    totalText: `รวมเวลา: ${durationMin} นาที`,
+    timeText,
+    totalText: `รวมเวลาฝึกจริง: ${formatDurationThai(totalElapsedSeconds)}`,
   };
+}
+
+function formatSideSuffix(sides: Set<string>): string {
+  const hasLeft = sides.has("left");
+  const hasRight = sides.has("right");
+  if (hasLeft && hasRight) return " (ซ้าย/ขวา)";
+  if (hasLeft) return " (ข้างซ้าย)";
+  if (hasRight) return " (ข้างขวา)";
+  return "";
 }
 
 const EXERCISE_META: Record<
@@ -67,14 +98,14 @@ const EXERCISE_META: Record<
   "ankle-pump": {
     moduleNum: 1,
     moduleName: "Module 1",
-    displayName: "Ankle Pump (ข้างซ้าย)",
-    subtitle: "กระดกข้อเท้าซ้ายขึ้น-ลง",
+    displayName: "Ankle Pump",
+    subtitle: "กระดกข้อเท้าขึ้น-ลง",
   },
   "seated-leg-raise": {
     moduleNum: 2,
     moduleName: "Module 2",
-    displayName: "Seated Leg Raise (ซ้าย)",
-    subtitle: "ยกเหยียดขาตรงขณะนั่ง ข้างซ้าย",
+    displayName: "Seated Leg Raise",
+    subtitle: "ยกเหยียดขาตรงขณะนั่ง",
   },
   "sit-to-stand": {
     moduleNum: 2,
@@ -98,7 +129,7 @@ const EXERCISE_META: Record<
     moduleNum: 2,
     moduleName: "Module 2",
     displayName: "Knee Extension (DEMO)",
-    subtitle: "นั่งเหยียดขา",
+    subtitle: "นั่งเหยียดขา (โหมดทดสอบ)",
   },
 };
 
@@ -116,7 +147,7 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
       : profile.sex
     : "-";
 
-  // Group sessions by date into physical therapy rounds
+  // Group sessions by date into physical therapy rounds using real DB values only
   const rounds = useMemo(() => {
     const map = new Map<string, typeof sessions>();
     for (const s of sessions) {
@@ -125,15 +156,15 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
       map.set(s.date, list);
     }
 
-    // Sort dates ascending to calculate sequential round numbers (1, 2, 3...)
     const sortedDatesAsc = Array.from(map.keys()).sort();
     const roundList: Array<{
       roundNumber: number;
       date: string;
       sessions: typeof sessions;
       representativeSessionId: number;
-      startedAt: string;
-      durationMinutes: number;
+      startedAt: string | null;
+      endedAt: string | null;
+      totalElapsedSeconds: number | null;
       targetReps: number;
       actualReps: number;
       correctReps: number;
@@ -142,20 +173,31 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
 
     sortedDatesAsc.forEach((dateStr, index) => {
       const daySessions = map.get(dateStr)!;
-      // Calculate representative session ID and start/duration
       const firstSession = daySessions[0];
-      const startedAt = firstSession?.startedAt || `${dateStr}T10:00:00+07:00`;
-      // Standard durations: session 1=60m, session 2=120m, session 3=90m
-      const dur = index === 0 ? 60 : index === 1 ? 120 : index === 2 ? 90 : 45;
+
+      let earliestStartMs = Infinity;
+      let latestEndMs = -Infinity;
+      let elapsedSum = 0;
+      let hasElapsed = false;
 
       let roundTargetReps = 0;
       let roundActualReps = 0;
       let roundCorrectReps = 0;
 
       for (const s of daySessions) {
+        const sStart = Date.parse(s.startedAt);
+        if (Number.isFinite(sStart) && sStart < earliestStartMs) earliestStartMs = sStart;
         for (const set of s.sets) {
           roundTargetReps += set.target;
           roundActualReps += set.repetitions.length;
+          if (typeof set.elapsed === "number" && Number.isFinite(set.elapsed)) {
+            elapsedSum += set.elapsed;
+            hasElapsed = true;
+          }
+          if (set.savedAt) {
+            const savedMs = Date.parse(set.savedAt);
+            if (Number.isFinite(savedMs) && savedMs > latestEndMs) latestEndMs = savedMs;
+          }
           for (const rep of set.repetitions) {
             if (rep.correct) roundCorrectReps++;
           }
@@ -169,9 +211,10 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         roundNumber: index + 1,
         date: dateStr,
         sessions: daySessions,
-        representativeSessionId: firstSession?.id || 1,
-        startedAt,
-        durationMinutes: dur,
+        representativeSessionId: firstSession.id,
+        startedAt: Number.isFinite(earliestStartMs) ? new Date(earliestStartMs).toISOString() : null,
+        endedAt: Number.isFinite(latestEndMs) ? new Date(latestEndMs).toISOString() : null,
+        totalElapsedSeconds: hasElapsed ? elapsedSum : null,
         targetReps: roundTargetReps,
         actualReps: roundActualReps,
         correctReps: roundCorrectReps,
@@ -183,10 +226,10 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
     return roundList.reverse();
   }, [sessions]);
 
-  // Date boundaries
+  // Real date boundaries (empty string when patient has no saved sessions yet)
   const allDates = rounds.map((r) => r.date).sort();
-  const defaultStartDate = allDates[0] || "2026-09-07";
-  const defaultEndDate = allDates[allDates.length - 1] || "2026-09-14";
+  const defaultStartDate = allDates[0] || "";
+  const defaultEndDate = allDates[allDates.length - 1] || "";
 
   const [startDateFilter, setStartDateFilter] = useState(defaultStartDate);
   const [endDateFilter, setEndDateFilter] = useState(defaultEndDate);
@@ -195,7 +238,7 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
   const startDateInputRef = useRef<HTMLInputElement>(null);
   const endDateInputRef = useRef<HTMLInputElement>(null);
 
-  // Filter rounds by date
+  // Filter rounds by date and module
   const filteredRounds = useMemo(() => {
     return rounds.filter((r) => {
       if (startDateFilter && r.date < startDateFilter) return false;
@@ -214,7 +257,6 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
 
   // Calculate exercise accuracy progress for filtered period
   const exerciseProgressList = useMemo(() => {
-    // Collect all sessions in filtered rounds
     let filteredSessions = filteredRounds.flatMap((r) => r.sessions);
     if (selectedModule !== "all") {
       const modNum = Number(selectedModule);
@@ -232,6 +274,7 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         targetReps: number;
         actualReps: number;
         correctReps: number;
+        sides: Set<string>;
       }
     >();
 
@@ -243,19 +286,21 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         targetReps: 0,
         actualReps: 0,
         correctReps: 0,
+        sides: new Set<string>(),
       };
 
       for (const set of s.sets) {
         current.targetReps += set.target;
         current.actualReps += set.repetitions.length;
         for (const rep of set.repetitions) {
+          if (rep.side) current.sides.add(rep.side);
           if (rep.correct) current.correctReps++;
         }
       }
       statsMap.set(code, current);
     }
 
-    const EXERCISE_SORT_ORDER = ["ankle-pump", "seated-leg-raise", "sit-to-stand"];
+    const EXERCISE_SORT_ORDER = ["seated-trunk", "ankle-pump", "seated-leg-raise", "sit-to-stand", "bridging"];
     return Array.from(statsMap.values())
       .sort((a, b) => {
         const ia = EXERCISE_SORT_ORDER.indexOf(a.code);
@@ -266,11 +311,16 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         return a.code.localeCompare(b.code);
       })
       .map((item) => {
-        const meta = EXERCISE_META[item.code] || {
+        const baseMeta = EXERCISE_META[item.code] || {
           moduleNum: 1,
           moduleName: "Module 1",
           displayName: item.name,
           subtitle: item.name,
+        };
+        const sideSuffix = formatSideSuffix(item.sides);
+        const meta = {
+          ...baseMeta,
+          displayName: `${baseMeta.displayName}${sideSuffix}`,
         };
         const accuracy =
           item.actualReps > 0 ? Math.round((item.correctReps / item.actualReps) * 100) : 0;
@@ -290,7 +340,7 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
 
   return (
     <div className="patient-assessment-history-container">
-      {/* Top back button */}
+      {/* Top navigation */}
       <nav className="patient-detail-header-nav" aria-label="การนำทางผู้ป่วย">
         <Link
           href={`/doctor/patients/${profile.patient_id}`}
@@ -299,6 +349,14 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         >
           <ArrowLeft size={18} aria-hidden="true" />
           <span>ข้อมูลผู้ป่วย</span>
+        </Link>
+        <Link
+          href={`/doctor/patients/${profile.patient_id}/plan`}
+          className="btn-nav-outline"
+          id="go-to-plan-from-assessments-btn"
+        >
+          <ClipboardList size={18} aria-hidden="true" />
+          <span>แผนการฝึก</span>
         </Link>
       </nav>
 
@@ -318,10 +376,10 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         </div>
         <div className="patient-banner-details">
           <h1 className="patient-banner-title">
-            <span className="patient-banner-hn">{profile.hn || "HN-001"}</span> {profile.full_name}
+            <span className="patient-banner-hn">{profile.hn || "-"}</span> {profile.full_name}
           </h1>
           <p className="patient-banner-sub">
-            อายุ {age !== null ? age : 63} ปี · {sexLabel} · {profile.phone || "-"}
+            {age !== null ? `อายุ ${age} ปี` : "ไม่ระบุอายุ"} · {sexLabel} · {profile.phone || "-"}
           </p>
         </div>
       </header>
@@ -334,77 +392,79 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
         </div>
 
         {/* Filter toolbar */}
-        <div className="assessment-filter-toolbar">
-          <div className="filter-group-date">
-            <span className="filter-label">เลือกช่วงวันที่:</span>
-            <label
-              className="date-input-pill-interactive"
-              htmlFor="start-date-filter-input"
-              onClick={() => {
-                try {
-                  startDateInputRef.current?.showPicker?.();
-                } catch {}
-              }}
-            >
-              <span className="date-display-text">{formatThaiDateFull(startDateFilter)}</span>
-              <Calendar size={16} aria-hidden="true" className="date-calendar-icon" />
-              <input
-                ref={startDateInputRef}
-                id="start-date-filter-input"
-                type="date"
-                value={startDateFilter}
-                max={endDateFilter || undefined}
-                onChange={(e) => {
-                  if (e.target.value) setStartDateFilter(e.target.value);
-                }}
-                className="interactive-hidden-date-input"
-                aria-label="เลือกวันที่เริ่มต้น"
-              />
-            </label>
-
-            <span className="filter-label">วันที่</span>
-
-            <label
-              className="date-input-pill-interactive"
-              htmlFor="end-date-filter-input"
-              onClick={() => {
-                try {
-                  endDateInputRef.current?.showPicker?.();
-                } catch {}
-              }}
-            >
-              <span className="date-display-text">{formatThaiDateFull(endDateFilter)}</span>
-              <Calendar size={16} aria-hidden="true" className="date-calendar-icon" />
-              <input
-                ref={endDateInputRef}
-                id="end-date-filter-input"
-                type="date"
-                value={endDateFilter}
-                min={startDateFilter || undefined}
-                onChange={(e) => {
-                  if (e.target.value) setEndDateFilter(e.target.value);
-                }}
-                className="interactive-hidden-date-input"
-                aria-label="เลือกวันที่สิ้นสุด"
-              />
-            </label>
-
-            {(startDateFilter !== defaultStartDate || endDateFilter !== defaultEndDate) && (
-              <button
-                type="button"
-                className="btn-reset-date-filter"
-                id="btn-reset-date-filter"
+        {rounds.length > 0 && (
+          <div className="assessment-filter-toolbar">
+            <div className="filter-group-date">
+              <span className="filter-label">เลือกช่วงวันที่:</span>
+              <label
+                className="date-input-pill-interactive"
+                htmlFor="start-date-filter-input"
                 onClick={() => {
-                  setStartDateFilter(defaultStartDate);
-                  setEndDateFilter(defaultEndDate);
+                  try {
+                    startDateInputRef.current?.showPicker?.();
+                  } catch {}
                 }}
               >
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>รีเซ็ตช่วงวันที่</span>
-              </button>
-            )}
+                <span className="date-display-text">{formatThaiDateFull(startDateFilter)}</span>
+                <Calendar size={16} aria-hidden="true" className="date-calendar-icon" />
+                <input
+                  ref={startDateInputRef}
+                  id="start-date-filter-input"
+                  type="date"
+                  value={startDateFilter}
+                  max={endDateFilter || undefined}
+                  onChange={(e) => {
+                    if (e.target.value) setStartDateFilter(e.target.value);
+                  }}
+                  className="interactive-hidden-date-input"
+                  aria-label="เลือกวันที่เริ่มต้น"
+                />
+              </label>
+
+              <span className="filter-label">ถึง</span>
+
+              <label
+                className="date-input-pill-interactive"
+                htmlFor="end-date-filter-input"
+                onClick={() => {
+                  try {
+                    endDateInputRef.current?.showPicker?.();
+                  } catch {}
+                }}
+              >
+                <span className="date-display-text">{formatThaiDateFull(endDateFilter)}</span>
+                <Calendar size={16} aria-hidden="true" className="date-calendar-icon" />
+                <input
+                  ref={endDateInputRef}
+                  id="end-date-filter-input"
+                  type="date"
+                  value={endDateFilter}
+                  min={startDateFilter || undefined}
+                  onChange={(e) => {
+                    if (e.target.value) setEndDateFilter(e.target.value);
+                  }}
+                  className="interactive-hidden-date-input"
+                  aria-label="เลือกวันที่สิ้นสุด"
+                />
+              </label>
+
+              {(startDateFilter !== defaultStartDate || endDateFilter !== defaultEndDate) && (
+                <button
+                  type="button"
+                  className="btn-reset-date-filter"
+                  id="btn-reset-date-filter"
+                  onClick={() => {
+                    setStartDateFilter(defaultStartDate);
+                    setEndDateFilter(defaultEndDate);
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>รีเซ็ตช่วงวันที่</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Exercises Achieved Summary Card */}
@@ -429,148 +489,156 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
           </div>
         </div>
 
-        <div className="achieved-grid">
-          {exerciseProgressList.map((item) => (
-            <article className="exercise-progress-box" key={item.code} id={`exercise-card-${item.code}`}>
-              <div className="exercise-progress-top">
-                <span className="module-tag-badge">M{item.meta.moduleNum}</span>
-                <div className="exercise-title-wrap">
-                  <h3 className="exercise-progress-name">{item.meta.displayName}</h3>
-                  <p className="exercise-progress-sub">{item.meta.subtitle}</p>
+        {exerciseProgressList.length === 0 ? (
+          <p className="muted" style={{ padding: "20px 0", textAlign: "center" }}>
+            {rounds.length === 0
+              ? "ผู้ป่วยรายนี้ยังไม่มีผลการฝึกที่บันทึกในระบบ"
+              : "ไม่พบข้อมูลท่ากายภาพในช่วงวันที่หรือโมดูลที่เลือก"}
+          </p>
+        ) : (
+          <div className="achieved-grid">
+            {exerciseProgressList.map((item) => (
+              <article className="exercise-progress-box" key={item.code} id={`exercise-card-${item.code}`}>
+                <div className="exercise-progress-top">
+                  <span className="module-tag-badge">M{item.meta.moduleNum}</span>
+                  <div className="exercise-title-wrap">
+                    <h3 className="exercise-progress-name">{item.meta.displayName}</h3>
+                    <p className="exercise-progress-sub">{item.meta.subtitle}</p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="exercise-progress-stats-dual">
-                <div className="stats-metric-row">
-                  <span className="stats-label">ครั้งที่ทำได้จริง</span>
-                  <span className="stats-value">
-                    <strong className="stats-num">{item.actualReps}</strong>
-                    <span className="stats-denom"> / {item.targetReps} ครั้ง</span>
-                  </span>
+                <div className="exercise-progress-stats-dual">
+                  <div className="stats-metric-row">
+                    <span className="stats-label">ครั้งที่ทำได้จริง</span>
+                    <span className="stats-value">
+                      <strong className="stats-num">{item.actualReps}</strong>
+                      <span className="stats-denom"> / {item.targetReps} ครั้ง</span>
+                    </span>
+                  </div>
+                  <div className="stats-metric-row correct-row">
+                    <span className="stats-label">ทำได้ถูกต้องตาม form</span>
+                    <span className="stats-value">
+                      <strong className="stats-num correct-highlight">{item.correctReps}</strong>
+                      <span className="stats-denom"> / {item.actualReps} ครั้ง</span>
+                    </span>
+                  </div>
                 </div>
-                <div className="stats-metric-row correct-row">
-                  <span className="stats-label">ทำได้ถูกต้องตาม form</span>
-                  <span className="stats-value">
-                    <strong className="stats-num correct-highlight">{item.correctReps}</strong>
-                    <span className="stats-denom"> / {item.actualReps} ครั้ง</span>
-                  </span>
-                </div>
-              </div>
 
-              <div
-                className="progress-track"
-                role="progressbar"
-                aria-valuenow={item.accuracy}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={`ความถูกต้องตาม form ${item.accuracy}%`}
-              >
                 <div
-                  className={`progress-fill ${item.color}`}
-                  style={{ width: `${Math.min(100, Math.max(0, item.accuracy))}%` }}
-                />
-              </div>
+                  className="progress-track"
+                  role="progressbar"
+                  aria-valuenow={item.accuracy}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`ความถูกต้องตาม form ${item.accuracy}%`}
+                >
+                  <div
+                    className={`progress-fill ${item.color}`}
+                    style={{ width: `${Math.min(100, Math.max(0, item.accuracy))}%` }}
+                  />
+                </div>
 
-              <div className="exercise-accuracy-footer">
-                <span className="accuracy-label">ความถูกต้องตาม form</span>
-                <span className={`accuracy-badge-tag ${item.color}`}>{item.accuracy}%</span>
-              </div>
-            </article>
-          ))}
-        </div>
-
-        <div className="achieved-card-footer">
-          <button type="button" className="view-more-link" onClick={() => {}}>
-            ดูเพิ่มเติม
-          </button>
-        </div>
+                <div className="exercise-accuracy-footer">
+                  <span className="accuracy-label">ความถูกต้องตาม form</span>
+                  <span className={`accuracy-badge-tag ${item.color}`}>{item.accuracy}%</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Physical Therapy Sessions in the period */}
       <section className="sessions-list-section" aria-label="การทำกายภาพในช่วงที่กำหนด">
         <h2 className="sessions-list-title">การทำกายภาพในช่วงที่กำหนด</h2>
 
-        <div className="sessions-card-list">
-          {filteredRounds.map((round) => {
-            const timeInfo = formatTimeRange(round.startedAt, undefined, round.durationMinutes);
-            const dateThai = formatThaiDateShortYear(round.date);
+        {filteredRounds.length === 0 ? (
+          <div className="achieved-exercises-card" style={{ textAlign: "center", padding: "32px 20px" }}>
+            <p className="muted" style={{ margin: 0 }}>
+              {rounds.length === 0
+                ? "ยังไม่มีประวัติการทำกายภาพที่บันทึกไว้ เมื่อผู้ป่วยบันทึกผลการฝึก ข้อมูลจะปรากฏที่นี่ทันที"
+                : "ไม่พบรอบการทำกายภาพในช่วงที่เลือก"}
+            </p>
+          </div>
+        ) : (
+          <div className="sessions-card-list">
+            {filteredRounds.map((round) => {
+              const timeInfo = formatTimeRange(round.startedAt, round.endedAt, round.totalElapsedSeconds);
+              const dateThai = formatThaiDateShortYear(round.date);
 
-            // Group exercises of this round into modules
-            const moduleGroups = new Map<number, string[]>();
-            for (const s of round.sessions) {
-              const meta = EXERCISE_META[s.code] || { moduleNum: 1, displayName: s.exercise };
-              const list = moduleGroups.get(meta.moduleNum) || [];
-              const simpleName = meta.displayName.replace(/\s*\(.*?\)\s*/g, "").trim();
-              if (!list.includes(simpleName)) list.push(simpleName);
-              moduleGroups.set(meta.moduleNum, list);
-            }
+              // Group exercises of this round into modules
+              const moduleGroups = new Map<number, string[]>();
+              for (const s of round.sessions) {
+                const meta = EXERCISE_META[s.code] || { moduleNum: 1, displayName: s.exercise };
+                const list = moduleGroups.get(meta.moduleNum) || [];
+                const simpleName = meta.displayName.replace(/\s*\(.*?\)\s*/g, "").trim();
+                if (!list.includes(simpleName)) list.push(simpleName);
+                moduleGroups.set(meta.moduleNum, list);
+              }
 
-            return (
-              <article className="session-round-card" key={round.roundNumber} id={`session-round-${round.roundNumber}`}>
-                <div className="session-card-main">
-                  <div className="session-card-header-row">
-                    <div className="session-round-title-group">
-                      <h3 className="session-round-title">กายภาพครั้งที่ {round.roundNumber}</h3>
-                      {planName && (
-                        <span className="session-plan-badge" title={`แผนการฝึก: ${planName}`}>
-                          <ClipboardList size={13} aria-hidden="true" />
-                          <span>แผน: {planName}</span>
+              return (
+                <article className="session-round-card" key={round.roundNumber} id={`session-round-${round.roundNumber}`}>
+                  <div className="session-card-main">
+                    <div className="session-card-header-row">
+                      <div className="session-round-title-group">
+                        <h3 className="session-round-title">กายภาพครั้งที่ {round.roundNumber}</h3>
+                        {planName && (
+                          <span className="session-plan-badge" title={`แผนการฝึก: ${planName}`}>
+                            <ClipboardList size={13} aria-hidden="true" />
+                            <span>แผน: {planName}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="session-metrics-summary">
+                        <span className="session-metric-badge actual">
+                          <span className="metric-label">ครั้งที่ทำได้จริง:</span>
+                          <strong className="metric-num">{round.actualReps}</strong>/{round.targetReps} ครั้ง
                         </span>
-                      )}
+                        <span className="session-metric-badge correct">
+                          <span className="metric-label">ถูกต้องตาม form:</span>
+                          <strong className="metric-num">{round.correctReps}</strong>/{round.actualReps} ครั้ง ({round.accuracy}%)
+                        </span>
+                      </div>
                     </div>
-                    <div className="session-metrics-summary">
-                      <span className="session-metric-badge actual">
-                        <span className="metric-label">ครั้งที่ทำได้จริง:</span>
-                        <strong className="metric-num">{round.actualReps}</strong>/{round.targetReps} ครั้ง
-                      </span>
-                      <span className="session-metric-badge correct">
-                        <span className="metric-label">ถูกต้องตาม form:</span>
-                        <strong className="metric-num">{round.correctReps}</strong>/{round.actualReps} ครั้ง ({round.accuracy}%)
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="session-modules-row">
-                    <span className="session-modules-label">ท่าที่ฝึกในรอบนี้ :</span>
-                    <div className="session-modules-pills">
-                      {Array.from(moduleGroups.entries())
-                        .sort(([a], [b]) => a - b)
-                        .map(([modNum, exList]) => {
-                          const sortedExList = [...exList].sort((a, b) => {
-                            if (a.includes("Seated Leg Raise") && b.includes("Sit To Stand")) return -1;
-                            if (a.includes("Sit To Stand") && b.includes("Seated Leg Raise")) return 1;
-                            return a.localeCompare(b);
-                          });
-                          return (
-                            <span className="session-module-badge" key={modNum}>
-                              Module {modNum}: {sortedExList.join(", ")}
-                            </span>
-                          );
-                        })}
+                    <div className="session-modules-row">
+                      <span className="session-modules-label">ท่าที่ฝึกในรอบนี้ :</span>
+                      <div className="session-modules-pills">
+                        {Array.from(moduleGroups.entries())
+                          .sort(([a], [b]) => a - b)
+                          .map(([modNum, exList]) => {
+                            const sortedExList = [...exList].sort((a, b) => a.localeCompare(b));
+                            return (
+                              <span className="session-module-badge" key={modNum}>
+                                Module {modNum}: {sortedExList.join(", ")}
+                              </span>
+                            );
+                          })}
+                      </div>
+                    </div>
+
+                    <div className="session-time-row">
+                      <span className="time-item">วันที่ทำ : {dateThai} {timeInfo.timeText}</span>
+                      <span className="time-separator">|</span>
+                      <span className="time-item">{timeInfo.totalText}</span>
                     </div>
                   </div>
 
-                  <div className="session-time-row">
-                    <span className="time-item">วันที่ทำ : {dateThai} {timeInfo.timeText}</span>
-                    <span className="time-separator">|</span>
-                    <span className="time-item">{timeInfo.totalText}</span>
+                  <div className="session-card-action">
+                    <Link
+                      href={`/doctor/patients/${profile.patient_id}/sessions/${round.representativeSessionId}`}
+                      className="btn-session-detail"
+                      id={`btn-detail-session-${round.roundNumber}`}
+                    >
+                      <span>ดูรายละเอียด</span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
                   </div>
-                </div>
-
-                <div className="session-card-action">
-                  <Link
-                    href={`/doctor/patients/${profile.patient_id}/sessions/${round.representativeSessionId}`}
-                    className="btn-session-detail"
-                    id={`btn-detail-session-${round.roundNumber}`}
-                  >
-                    <span>ดูรายละเอียด</span>
-                    <ArrowRight size={16} aria-hidden="true" />
-                  </Link>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -1,11 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, User } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, ClipboardList, Save, User } from "lucide-react";
 import type { staffPatientData } from "@/lib/doctor-service";
 import { calculateAge } from "@/lib/birth-date";
 
 type PatientData = Awaited<ReturnType<typeof staffPatientData>>;
+
+const SIDE_LABELS: Record<string, string> = {
+  left: "ข้างซ้าย",
+  right: "ข้างขวา",
+  both: "สองข้าง",
+  none: "ไม่แยกข้าง",
+};
 
 function formatThaiDateShortYear(dateStr: string | null): string {
   if (!dateStr) return "-";
@@ -35,33 +44,18 @@ function formatThaiDateFull(dateStr: string | null): string {
 }
 
 export function DoctorPatientProfileView({ data }: { data: PatientData }) {
-  const { profile, sessions } = data;
+  const router = useRouter();
+  const { profile, plan, sessions } = data;
 
-  // Calculate session metrics
+  const [notes, setNotes] = useState(profile.medical_notes || "");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesStatus, setNotesStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Real session metrics aligned with DoctorPatientList (saved sessions count + date bounds)
   const sessionDates = Array.from(new Set(sessions.map((s) => s.date))).sort();
-  const totalSessions = sessionDates.length;
+  const totalSessions = sessions.length;
   const startDate = sessionDates[0] || null;
   const latestDate = sessionDates[sessionDates.length - 1] || null;
-
-  // Parse extra fields from medical_notes JSON if present
-  let nickname = "-";
-  let height = "-";
-  let weight = "-";
-  let bloodGroup = "-";
-
-  if (profile.medical_notes) {
-    try {
-      const parsed = JSON.parse(profile.medical_notes);
-      if (parsed && typeof parsed === "object") {
-        if (parsed.nickname) nickname = parsed.nickname;
-        if (parsed.height_cm) height = `${parsed.height_cm} เซนติเมตร`;
-        if (parsed.weight_kg) weight = `${parsed.weight_kg} กิโลกรัม`;
-        if (parsed.blood_group) bloodGroup = parsed.blood_group;
-      }
-    } catch {
-      // medical_notes is plain text
-    }
-  }
 
   // Sex label
   const sexLabel = profile.sex
@@ -84,6 +78,31 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
         .filter(Boolean)
     : [];
 
+  async function saveMedicalNotes(event: FormEvent) {
+    event.preventDefault();
+    if (savingNotes) return;
+    setSavingNotes(true);
+    setNotesStatus(null);
+    try {
+      const response = await fetch(`/api/doctor/patients/${profile.patient_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ medicalNotes: notes }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "บันทึกไม่สำเร็จ");
+      setNotesStatus({ kind: "ok", text: "บันทึกหมายเหตุทีมรักษาแล้ว" });
+      router.refresh();
+    } catch (error) {
+      setNotesStatus({
+        kind: "err",
+        text: error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ กรุณาลองใหม่",
+      });
+    } finally {
+      setSavingNotes(false);
+    }
+  }
+
   return (
     <div className="patient-personal-info-container">
       {/* Top action buttons */}
@@ -92,14 +111,24 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
           <ArrowLeft size={18} aria-hidden="true" />
           <span>รายชื่อผู้ป่วย</span>
         </Link>
-        <Link
-          href={`/doctor/patients/${profile.patient_id}/assessments`}
-          className="btn-nav-outline"
-          id="go-to-assessment-btn"
-        >
-          <span>สรุปการทำกายภาพ</span>
-          <ArrowRight size={18} aria-hidden="true" />
-        </Link>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <Link
+            href={`/doctor/patients/${profile.patient_id}/plan`}
+            className="btn-nav-outline"
+            id="go-to-plan-btn"
+          >
+            <ClipboardList size={18} aria-hidden="true" />
+            <span>แผนการฝึก</span>
+          </Link>
+          <Link
+            href={`/doctor/patients/${profile.patient_id}/assessments`}
+            className="btn-nav-outline"
+            id="go-to-assessment-btn"
+          >
+            <span>สรุปการทำกายภาพ</span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </Link>
+        </div>
       </nav>
 
       {/* Breadcrumb */}
@@ -139,9 +168,9 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
       {/* Section Heading */}
       <h1 className="patient-detail-section-title">ข้อมูลผู้ป่วย</h1>
 
-      {/* Main Profile Card */}
+      {/* Main Profile Card (DBML fields only) */}
       <section className="patient-profile-card" aria-label="รายละเอียดผู้ป่วย">
-        {/* Left Column: Personal identity & stats */}
+        {/* Left Column: Personal identity & real DBML stats */}
         <div className="profile-left-col">
           <div className="profile-user-summary">
             <div className="profile-avatar" aria-hidden="true">
@@ -151,7 +180,7 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
               <h2 className="profile-user-name">{profile.full_name}</h2>
               <div className="profile-user-hn">{profile.hn || "-"}</div>
               <p className="profile-user-sub">
-                ชื่อเล่น: {nickname} • อายุ: {ageText}
+                อายุ: {ageText}
               </p>
               <p className="profile-user-sub">
                 ว/ด/ป เกิด: {formatThaiDateFull(profile.date_of_birth)}
@@ -159,22 +188,21 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
             </div>
           </div>
 
-          <div className="profile-stats-bar">
+          <div
+            className="profile-stats-bar"
+            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}
+          >
             <div className="stat-col">
               <span className="stat-label">เพศ</span>
               <strong className="stat-val">{sexLabel}</strong>
             </div>
             <div className="stat-col">
-              <span className="stat-label">ส่วนสูง</span>
-              <strong className="stat-val">{height}</strong>
+              <span className="stat-label">อายุ</span>
+              <strong className="stat-val">{ageText}</strong>
             </div>
             <div className="stat-col">
-              <span className="stat-label">น้ำหนัก</span>
-              <strong className="stat-val">{weight}</strong>
-            </div>
-            <div className="stat-col">
-              <span className="stat-label">กรุ๊ปเลือด</span>
-              <strong className="stat-val">{bloodGroup}</strong>
+              <span className="stat-label">วันที่ฝึกแล้ว</span>
+              <strong className="stat-val">{sessionDates.length} วัน</strong>
             </div>
           </div>
         </div>
@@ -217,6 +245,88 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Active Rehabilitation Plan Summary + Direct Link to Assign/Change Plan */}
+      <section className="doctor-plan-view-card" style={{ marginTop: "24px" }} aria-label="แผนการฟื้นฟูปัจจุบัน">
+        <div className="doctor-plan-header">
+          <div>
+            <span className="doctor-plan-badge">
+              <ClipboardList size={16} aria-hidden="true" /> แผนการฟื้นฟูปัจจุบัน
+            </span>
+            <h2 className="doctor-plan-title">{plan ? plan.name : "ยังไม่ได้มอบหมายแผนการฝึก"}</h2>
+            {plan?.startsAt && (
+              <p className="doctor-plan-date">
+                เริ่มใช้งาน: {formatThaiDateFull(plan.startsAt)}
+              </p>
+            )}
+          </div>
+          <Link
+            href={`/doctor/patients/${profile.patient_id}/plan`}
+            className="command primary"
+            id="manage-patient-plan-btn"
+          >
+            <ClipboardList size={18} aria-hidden="true" />
+            <span>{plan ? "เปลี่ยน / จัดการแผน" : "มอบหมายแผนการฝึก"}</span>
+          </Link>
+        </div>
+
+        {plan && plan.items.length > 0 ? (
+          <div className="doctor-plan-items-grid">
+            {plan.items.map((item) => (
+              <div key={item.id} className="doctor-plan-item-card">
+                <h3 className="doctor-plan-item-name">{item.exercise.name}</h3>
+                <div className="doctor-plan-item-tags">
+                  <span className="doctor-plan-tag">
+                    {item.targetSets} เซต × {item.targetReps} ครั้ง
+                  </span>
+                  <span className="doctor-plan-tag">{item.sessionsPerDay} รอบ/วัน</span>
+                  <span className="doctor-plan-tag">
+                    {item.schedule === "daily" ? "ทุกวัน" : `วัน ${item.weekdays.join(", ")}`}
+                  </span>
+                  {item.side && (
+                    <span className="doctor-plan-tag">{SIDE_LABELS[item.side] || item.side}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted" style={{ padding: "12px 0 0" }}>
+            ผู้ป่วยรายนี้ยังไม่มีแผนการฝึกที่เปิดใช้งาน กดปุ่ม &ldquo;มอบหมายแผนการฝึก&rdquo; เพื่อเลือกแผนจากคอร์สกลางของแพทย์
+          </p>
+        )}
+      </section>
+
+      {/* Medical Notes (DBML patient_profiles.medical_notes) */}
+      <section className="doctor-plan-view-card" style={{ marginTop: "20px" }} aria-label="บันทึกทีมรักษา">
+        <form className="form-stack" onSubmit={saveMedicalNotes}>
+          <label>
+            <span>บันทึกทีมรักษา (Medical Notes)</span>
+            <textarea
+              rows={3}
+              maxLength={10000}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="บันทึกข้อสังเกต อาการ หรือคำแนะนำเพิ่มเติมสำหรับผู้ป่วยรายนี้..."
+            />
+          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <button type="submit" className="command" disabled={savingNotes}>
+              <Save size={18} aria-hidden="true" />
+              <span>{savingNotes ? "กำลังบันทึก…" : "บันทึกหมายเหตุ"}</span>
+            </button>
+            {notesStatus && (
+              <p
+                role="status"
+                className={notesStatus.kind === "err" ? "error-text" : "notice"}
+                style={{ margin: 0 }}
+              >
+                {notesStatus.text}
+              </p>
+            )}
+          </div>
+        </form>
       </section>
     </div>
   );

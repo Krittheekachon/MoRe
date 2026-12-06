@@ -29,6 +29,7 @@ export type TemplateItem = {
     instructions: string | null;
     weekdays: Array<{ weekday: number }>;
     exercise: {
+      code?: string;
       name_th: string;
     };
   }>;
@@ -36,6 +37,7 @@ export type TemplateItem = {
 
 export type CatalogItem = {
   id: number;
+  code?: string;
   name_th: string;
   supports_side_selection: boolean;
 };
@@ -197,7 +199,9 @@ export function DoctorTemplateListView({
                   </h4>
                   <div className="doctor-template-exercise-pills">
                     {template.exercises.map((item) => {
-                      const isAiReady = item.exercise.name_th.includes("เหยียดขา") || item.exercise.name_th.includes("seated-leg-raise") || item.exercise_id === 3;
+                      const isAiReady =
+                        item.exercise.code === "seated-leg-raise" ||
+                        item.exercise.code === "demo-knee-extension";
                       let sideLabel = "";
                       if (item.selected_side === "left") sideLabel = " • ข้างซ้าย";
                       else if (item.selected_side === "right") sideLabel = " • ข้างขวา";

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useMemo } from "react";
+import { Fragment, useState, useMemo } from "react";
 import {
   ArrowLeft,
   Activity,
@@ -9,13 +9,18 @@ import {
   ChevronUp,
   CheckCircle2,
   XCircle,
-  Clock,
-  Calendar,
   TrendingUp,
 } from "lucide-react";
 import type { staffPatientData } from "@/lib/doctor-service";
 
 type PatientData = Awaited<ReturnType<typeof staffPatientData>>;
+
+const SIDE_LABELS: Record<string, string> = {
+  left: "ซ้าย",
+  right: "ขวา",
+  both: "สองข้าง",
+  none: "ไม่แยกข้าง",
+};
 
 function formatThaiDateFullYear(dateStr: string | null): string {
   if (!dateStr) return "-";
@@ -42,6 +47,24 @@ function formatHourMinute(date: Date): string {
     .replace(":", ".");
 }
 
+function formatDurationThai(totalSeconds: number | null): string {
+  if (totalSeconds === null || !Number.isFinite(totalSeconds) || totalSeconds < 0) return "-";
+  const secs = Math.round(totalSeconds);
+  if (secs < 60) return `${secs} วินาที`;
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return rem > 0 ? `${mins} นาที ${rem} วินาที` : `${mins} นาที`;
+}
+
+function formatSideSuffix(sides: Set<string>): string {
+  const hasLeft = sides.has("left");
+  const hasRight = sides.has("right");
+  if (hasLeft && hasRight) return " (ซ้าย/ขวา)";
+  if (hasLeft) return " (ข้างซ้าย)";
+  if (hasRight) return " (ข้างขวา)";
+  return "";
+}
+
 const EXERCISE_META: Record<
   string,
   { moduleNum: number; moduleName: string; displayName: string; subtitle: string }
@@ -49,14 +72,14 @@ const EXERCISE_META: Record<
   "ankle-pump": {
     moduleNum: 1,
     moduleName: "Module 1",
-    displayName: "Ankle Pump (ข้างซ้าย)",
-    subtitle: "กระดกข้อเท้าซ้ายขึ้น-ลง",
+    displayName: "Ankle Pump",
+    subtitle: "กระดกข้อเท้าขึ้น-ลง",
   },
   "seated-leg-raise": {
     moduleNum: 2,
     moduleName: "Module 2",
-    displayName: "Seated Leg Raise (ซ้าย)",
-    subtitle: "ยกเหยียดขาตรงขณะนั่ง ข้างซ้าย",
+    displayName: "Seated Leg Raise",
+    subtitle: "ยกเหยียดขาตรงขณะนั่ง",
   },
   "sit-to-stand": {
     moduleNum: 2,
@@ -80,7 +103,7 @@ const EXERCISE_META: Record<
     moduleNum: 2,
     moduleName: "Module 2",
     displayName: "Knee Extension (DEMO)",
-    subtitle: "นั่งเหยียดขา",
+    subtitle: "นั่งเหยียดขา (โหมดทดสอบ)",
   },
 };
 
@@ -102,7 +125,6 @@ function DoctorExerciseAngleChart({
     correct?: boolean;
   } | null>(null);
 
-  // 1. Calculate per-set points
   const setPoints = useMemo(() => {
     return sess.sets.map((s) => {
       const allPeaks = s.repetitions
@@ -117,7 +139,7 @@ function DoctorExerciseAngleChart({
       const correctCount = s.repetitions.filter((r) => r.correct).length;
 
       return {
-        key: `set-${s.number}`,
+        key: `set-${s.id}`,
         setNumber: s.number,
         label: `Set ${s.number}`,
         shortLabel: `Set ${s.number}`,
@@ -130,7 +152,6 @@ function DoctorExerciseAngleChart({
     });
   }, [sess.sets]);
 
-  // 2. Calculate per-rep points
   const repPoints = useMemo(() => {
     let globalIndex = 0;
     return sess.sets.flatMap((s) => {
@@ -145,12 +166,13 @@ function DoctorExerciseAngleChart({
 
       return s.repetitions.map((r) => {
         globalIndex++;
-        const peak = r.metrics.length && Number.isFinite(r.metrics[0].peak)
-          ? Number(r.metrics[0].peak.toFixed(1))
-          : null;
+        const peak =
+          r.metrics.length && Number.isFinite(r.metrics[0].peak)
+            ? Number(r.metrics[0].peak.toFixed(1))
+            : null;
 
         return {
-          key: `rep-${globalIndex}`,
+          key: `rep-${s.id}-${r.number}`,
           globalIndex,
           setNumber: s.number,
           inSetRep: r.number,
@@ -165,7 +187,6 @@ function DoctorExerciseAngleChart({
     });
   }, [sess.sets]);
 
-  // 3. Overall Session Stats
   const { sessionAvg, sessionMax, sessionMin, totalAngleReps } = useMemo(() => {
     const allPeaks = sess.sets
       .flatMap((s) => s.repetitions.flatMap((r) => r.metrics).map((m) => m.peak))
@@ -185,7 +206,6 @@ function DoctorExerciseAngleChart({
     return null;
   }
 
-  // Dimensions
   const svgWidth = 640;
   const svgHeight = 220;
   const padLeft = 52;
@@ -196,7 +216,6 @@ function DoctorExerciseAngleChart({
   const plotW = svgWidth - padLeft - padRight;
   const plotH = svgHeight - padTop - padBottom;
 
-  // Active values for dynamic Y range
   const activeValues = (() => {
     if (viewMode === "sets") {
       const vals: number[] = [];
@@ -218,7 +237,6 @@ function DoctorExerciseAngleChart({
   const rawMin = activeValues.length ? Math.min(...activeValues) : 0;
   const rawMax = activeValues.length ? Math.max(...activeValues) : 180;
 
-  // Dynamic comfortable bounds
   let bottom = Math.max(0, Math.floor((rawMin - 5) / 10) * 10);
   let top = Math.min(180, Math.ceil((rawMax + 5) / 10) * 10);
   if (top - bottom < 30) {
@@ -251,7 +269,6 @@ function DoctorExerciseAngleChart({
     return padLeft + (index / (repPoints.length - 1)) * plotW;
   };
 
-  // Coords for Sets mode
   const setAvgCoords = setPoints
     .map((p, idx) => (p.avg !== null ? { x: getSetX(idx), y: getY(p.avg), val: p.avg, p } : null))
     .filter(Boolean) as Array<{ x: number; y: number; val: number; p: (typeof setPoints)[0] }>;
@@ -260,7 +277,6 @@ function DoctorExerciseAngleChart({
     .map((p, idx) => (p.max !== null ? { x: getSetX(idx), y: getY(p.max), val: p.max, p } : null))
     .filter(Boolean) as Array<{ x: number; y: number; val: number; p: (typeof setPoints)[0] }>;
 
-  // Coords for Reps mode
   const repAngleCoords = repPoints
     .map((p, idx) => (p.angle !== null ? { x: getRepX(idx), y: getY(p.angle), val: p.angle, p } : null))
     .filter(Boolean) as Array<{ x: number; y: number; val: number; p: (typeof repPoints)[0] }>;
@@ -271,7 +287,6 @@ function DoctorExerciseAngleChart({
 
   return (
     <div className="doctor-session-angle-chart" aria-label={`กราฟมุมองศา ${displayName}`}>
-      {/* 1. Header with title & filter controls */}
       <div className="chart-header">
         <div className="chart-header-info">
           <h4>
@@ -282,7 +297,6 @@ function DoctorExerciseAngleChart({
         </div>
 
         <div className="chart-controls-wrap">
-          {/* Metric Filter */}
           <div className="chart-filter-group" role="group" aria-label="กรองข้อมูลองศา">
             <span className="chart-filter-label">แสดงค่า:</span>
             <div className="segmented-control">
@@ -310,7 +324,6 @@ function DoctorExerciseAngleChart({
             </div>
           </div>
 
-          {/* View Mode */}
           <div className="chart-filter-group" role="group" aria-label="มุมมองแกน">
             <span className="chart-filter-label">แกนแนวนอน:</span>
             <div className="segmented-control">
@@ -333,7 +346,6 @@ function DoctorExerciseAngleChart({
         </div>
       </div>
 
-      {/* 2. Summary stats bar & Legend */}
       <div className="chart-summary-bar">
         <div className="chart-stats-left">
           <div className="stat-item">
@@ -351,7 +363,6 @@ function DoctorExerciseAngleChart({
             </strong>
           </div>
 
-          {/* Live hover indicator */}
           {hoveredInfo && (
             <div className="stat-item live-hover-stat">
               <span className="stat-label">จุดที่ชี้: {hoveredInfo.label}</span>
@@ -363,7 +374,6 @@ function DoctorExerciseAngleChart({
           )}
         </div>
 
-        {/* Legend */}
         <div className="chart-legend" aria-hidden="true">
           {(metricFilter === "all" || metricFilter === "avg") && (
             <span className="legend-item">
@@ -380,7 +390,6 @@ function DoctorExerciseAngleChart({
         </div>
       </div>
 
-      {/* 3. SVG Line Chart */}
       <div className="chart-svg-container">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -388,89 +397,53 @@ function DoctorExerciseAngleChart({
           role="img"
           aria-label={`กราฟแสดงมุมองศาของ ${displayName}`}
         >
-          {/* Horizontal Grid lines and Y axis text */}
           {yTicks.map((tickVal) => {
             const y = getY(tickVal);
             return (
               <g key={`ytick-${tickVal}`}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={padLeft + plotW}
-                  y2={y}
-                  className="grid-line"
-                />
-                <text
-                  x={padLeft - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="axis-text"
-                >
+                <line x1={padLeft} y1={y} x2={padLeft + plotW} y2={y} className="grid-line" />
+                <text x={padLeft - 8} y={y + 4} textAnchor="end" className="axis-text">
                   {tickVal}°
                 </text>
               </g>
             );
           })}
 
-          {/* Y Axis vertical baseline */}
-          <line
-            x1={padLeft}
-            y1={padTop}
-            x2={padLeft}
-            y2={padTop + plotH}
-            className="axis-line"
-          />
+          <line x1={padLeft} y1={padTop} x2={padLeft} y2={padTop + plotH} className="axis-line" />
+          <line x1={padLeft} y1={padTop + plotH} x2={padLeft + plotW} y2={padTop + plotH} className="axis-line" />
 
-          {/* X Axis horizontal baseline */}
-          <line
-            x1={padLeft}
-            y1={padTop + plotH}
-            x2={padLeft + plotW}
-            y2={padTop + plotH}
-            className="axis-line"
-          />
-
-          {/* X Axis labels */}
-          {viewMode === "sets" ? (
-            setPoints.map((p, idx) => {
-              const x = getSetX(idx);
-              return (
+          {viewMode === "sets"
+            ? setPoints.map((p, idx) => (
                 <text
                   key={p.key}
-                  x={x}
+                  x={getSetX(idx)}
                   y={padTop + plotH + 20}
                   textAnchor="middle"
                   className="axis-text"
                 >
                   {p.label}
                 </text>
-              );
-            })
-          ) : (
-            repPoints.map((p, idx) => {
-              const isFirst = idx === 0;
-              const isLast = idx === repPoints.length - 1;
-              const isStep = p.globalIndex % 5 === 0;
-              if (!isFirst && !isLast && !isStep) return null;
-              const x = getRepX(idx);
-              return (
-                <text
-                  key={p.key}
-                  x={x}
-                  y={padTop + plotH + 20}
-                  textAnchor="middle"
-                  className="axis-text"
-                >
-                  {p.globalIndex}
-                </text>
-              );
-            })
-          )}
+              ))
+            : repPoints.map((p, idx) => {
+                const isFirst = idx === 0;
+                const isLast = idx === repPoints.length - 1;
+                const isStep = repPoints.length <= 10 || p.globalIndex % 5 === 0;
+                if (!isFirst && !isLast && !isStep) return null;
+                return (
+                  <text
+                    key={p.key}
+                    x={getRepX(idx)}
+                    y={padTop + plotH + 20}
+                    textAnchor="middle"
+                    className="axis-text"
+                  >
+                    {p.globalIndex}
+                  </text>
+                );
+              })}
 
-          {/* Polylines & Points: Sets Mode */}
           {viewMode === "sets" && (
             <>
-              {/* Avg Line */}
               {(metricFilter === "all" || metricFilter === "avg") && setAvgCoords.length > 0 && (
                 <>
                   <polyline
@@ -479,17 +452,13 @@ function DoctorExerciseAngleChart({
                   />
                   {setAvgCoords.map((c) => (
                     <circle
-                      key={`set-avg-pt-${c.p.setNumber}`}
+                      key={`set-avg-pt-${c.p.key}`}
                       cx={c.x}
                       cy={c.y}
                       r={4.5}
                       className="point-avg"
                       onMouseEnter={() =>
-                        setHoveredInfo({
-                          label: c.p.label,
-                          avg: c.p.avg,
-                          max: c.p.max,
-                        })
+                        setHoveredInfo({ label: c.p.label, avg: c.p.avg, max: c.p.max })
                       }
                       onMouseLeave={() => setHoveredInfo(null)}
                     >
@@ -499,7 +468,6 @@ function DoctorExerciseAngleChart({
                 </>
               )}
 
-              {/* Max Line */}
               {(metricFilter === "all" || metricFilter === "max") && setMaxCoords.length > 0 && (
                 <>
                   <polyline
@@ -508,17 +476,13 @@ function DoctorExerciseAngleChart({
                   />
                   {setMaxCoords.map((c) => (
                     <circle
-                      key={`set-max-pt-${c.p.setNumber}`}
+                      key={`set-max-pt-${c.p.key}`}
                       cx={c.x}
                       cy={c.y}
                       r={4}
                       className="point-max"
                       onMouseEnter={() =>
-                        setHoveredInfo({
-                          label: c.p.label,
-                          avg: c.p.avg,
-                          max: c.p.max,
-                        })
+                        setHoveredInfo({ label: c.p.label, avg: c.p.avg, max: c.p.max })
                       }
                       onMouseLeave={() => setHoveredInfo(null)}
                     >
@@ -530,10 +494,8 @@ function DoctorExerciseAngleChart({
             </>
           )}
 
-          {/* Polylines & Points: Reps Mode */}
           {viewMode === "reps" && (
             <>
-              {/* Set Avg Benchmark Line (step/guideline) */}
               {(metricFilter === "all" || metricFilter === "avg") && repAvgCoords.length > 0 && (
                 <polyline
                   points={repAvgCoords.map((c) => `${c.x},${c.y}`).join(" ")}
@@ -541,7 +503,6 @@ function DoctorExerciseAngleChart({
                 />
               )}
 
-              {/* Individual Rep Peak Line */}
               {(metricFilter === "all" || metricFilter === "max") && repAngleCoords.length > 0 && (
                 <>
                   <polyline
@@ -550,14 +511,12 @@ function DoctorExerciseAngleChart({
                   />
                   {repAngleCoords.map((c) => (
                     <circle
-                      key={`rep-pt-${c.p.globalIndex}`}
+                      key={`rep-pt-${c.p.key}`}
                       cx={c.x}
                       cy={c.y}
                       r={3.5}
                       className="point-max"
-                      style={{
-                        fill: c.p.correct ? "#0284c7" : "#ef4444",
-                      }}
+                      style={{ fill: c.p.correct ? "#0284c7" : "#ef4444" }}
                       onMouseEnter={() =>
                         setHoveredInfo({
                           label: c.p.label,
@@ -568,7 +527,9 @@ function DoctorExerciseAngleChart({
                       }
                       onMouseLeave={() => setHoveredInfo(null)}
                     >
-                      <title>{`${c.p.label} · องศา: ${c.val}° · ${c.p.correct ? "ทำถูกต้อง" : "ยังไม่ถึงเกณฑ์"}`}</title>
+                      <title>{`${c.p.label} · องศา: ${c.val}° · ${
+                        c.p.correct ? "ทำถูกต้อง" : "ยังไม่ถึงเกณฑ์"
+                      }`}</title>
                     </circle>
                   ))}
                 </>
@@ -591,17 +552,15 @@ export function DoctorPatientSessionDetailView({
   const { profile, sessions } = data;
   const [expandedRepDetails, setExpandedRepDetails] = useState<Record<string, boolean>>({});
 
-  const toggleRepDetails = (exerciseCode: string, setNumber: number) => {
-    const key = `${exerciseCode}-set-${setNumber}`;
+  const toggleRepDetails = (key: string) => {
     setExpandedRepDetails((prev) => ({
       ...prev,
       [key]: !prev[key],
     }));
   };
 
-  // Find target session and group all sessions of this round
-  const { roundNumber, roundDate, roundSessions, totalRoundDurationMinutes } = useMemo(() => {
-    // Group all sessions by date to calculate round numbers
+  // Find target session and group all sessions of this round using real DB elapsed times
+  const { roundNumber, roundDate, roundSessions, totalRoundElapsedSeconds } = useMemo(() => {
     const dateMap = new Map<string, typeof sessions>();
     for (const s of sessions) {
       const list = dateMap.get(s.date) || [];
@@ -610,32 +569,31 @@ export function DoctorPatientSessionDetailView({
     }
 
     const sortedDatesAsc = Array.from(dateMap.keys()).sort();
-
-    // Identify which session was requested
     const targetSession = sessions.find((s) => s.id === sessionId) || sessions[0];
-    const targetDate = targetSession?.date || sortedDatesAsc[0] || "2026-09-07";
+    const targetDate = targetSession?.date || sortedDatesAsc[0] || "";
 
     const rNum = sortedDatesAsc.indexOf(targetDate) + 1 || 1;
     const rSessions = dateMap.get(targetDate) || [];
 
-    // Calculate total duration across all sessions in this round
     let totalSec = 0;
+    let hasElapsed = false;
     for (const s of rSessions) {
       for (const set of s.sets) {
-        totalSec += set.elapsed || 300;
+        if (typeof set.elapsed === "number" && Number.isFinite(set.elapsed)) {
+          totalSec += set.elapsed;
+          hasElapsed = true;
+        }
       }
     }
-    const totalMin = Math.max(1, Math.round(totalSec / 60));
 
     return {
       roundNumber: rNum,
       roundDate: targetDate,
       roundSessions: rSessions,
-      totalRoundDurationMinutes: totalMin,
+      totalRoundElapsedSeconds: hasElapsed ? totalSec : null,
     };
   }, [sessions, sessionId]);
 
-  // Group round sessions by Module
   const modulesList = useMemo(() => {
     const moduleMap = new Map<number, typeof roundSessions>();
 
@@ -651,7 +609,6 @@ export function DoctorPatientSessionDetailView({
       moduleMap.set(meta.moduleNum, list);
     }
 
-    // Sort modules ascending (Module 1, Module 2...)
     return Array.from(moduleMap.entries())
       .sort(([a], [b]) => a - b)
       .map(([modNum, sList]) => ({
@@ -694,7 +651,9 @@ export function DoctorPatientSessionDetailView({
         <div className="session-banner-meta">
           <span className="banner-meta-date">{dateThai}</span>
           <span className="banner-meta-divider">·</span>
-          <span className="banner-meta-duration">เวลาใช้งานรวม {totalRoundDurationMinutes} นาที</span>
+          <span className="banner-meta-duration">
+            เวลาฝึกจริงรวม {formatDurationThai(totalRoundElapsedSeconds)}
+          </span>
         </div>
       </header>
 
@@ -705,46 +664,51 @@ export function DoctorPatientSessionDetailView({
             <h2 className="session-module-heading">{mod.moduleName}</h2>
 
             <div className="session-exercise-cards-list">
-              {mod.sessions.map((sess, sessIdx) => {
-                const meta = EXERCISE_META[sess.code] || {
+              {mod.sessions.map((sess) => {
+                const baseMeta = EXERCISE_META[sess.code] || {
                   moduleNum: mod.moduleNum,
                   moduleName: mod.moduleName,
                   displayName: sess.exercise,
                   subtitle: sess.exercise,
                 };
 
-                // Calculate exercise level stats
                 let exActualReps = 0;
                 let exTargetReps = 0;
                 let exCorrectReps = 0;
                 let exDurationSec = 0;
+                let hasExDuration = false;
+                const sides = new Set<string>();
 
                 for (const set of sess.sets) {
                   exTargetReps += set.target;
                   exActualReps += set.repetitions.length;
-                  exDurationSec += set.elapsed || 300;
+                  if (typeof set.elapsed === "number" && Number.isFinite(set.elapsed)) {
+                    exDurationSec += set.elapsed;
+                    hasExDuration = true;
+                  }
                   for (const rep of set.repetitions) {
+                    if (rep.side) sides.add(rep.side);
                     if (rep.correct) exCorrectReps++;
                   }
                 }
 
+                const meta = {
+                  ...baseMeta,
+                  displayName: `${baseMeta.displayName}${formatSideSuffix(sides)}`,
+                };
+
                 const exAccuracy =
                   exActualReps > 0 ? Math.round((exCorrectReps / exActualReps) * 100) : 0;
-                const exDurationMin = Math.max(1, Math.round(exDurationSec / 60));
 
                 let accuracyColor = "green";
                 if (exAccuracy < 50) accuracyColor = "red";
                 else if (exAccuracy < 70) accuracyColor = "orange";
 
-                const sessionStartDate = sess.startedAt
-                  ? new Date(sess.startedAt)
-                  : new Date(`${roundDate}T10:00:00+07:00`);
-
                 return (
                   <article
                     className="session-exercise-detail-card"
                     key={sess.id}
-                    id={`exercise-detail-${sess.code}`}
+                    id={`exercise-detail-${sess.code}-${sess.id}`}
                   >
                     {/* Exercise Card Top Header */}
                     <div className="exercise-detail-top">
@@ -759,16 +723,28 @@ export function DoctorPatientSessionDetailView({
 
                           <div className="exercise-pills-row">
                             <span className="ex-pill">
-                              เวลาที่ใช้: <strong>{exDurationMin} นาที</strong>
+                              เวลาที่ใช้:{" "}
+                              <strong>{formatDurationThai(hasExDuration ? exDurationSec : null)}</strong>
                             </span>
+                            {sess.sets.length > 0 && (
+                              <span className="ex-pill">
+                                จำนวนเซตที่บันทึก:{" "}
+                                <strong>
+                                  {sess.sets.length} เซต × เป้า {sess.sets[0].target} ครั้ง
+                                </strong>
+                              </span>
+                            )}
                             <span className="ex-pill">
-                              จำนวนครั้ง: <strong>{sess.sets.length} เซต x {sess.sets[0]?.target || 10} ครั้ง</strong>
-                            </span>
-                            <span className="ex-pill">
-                              ครั้งที่ทำได้จริง: <strong>{exActualReps}/{exTargetReps} ครั้ง</strong>
+                              ครั้งที่ทำได้จริง:{" "}
+                              <strong>
+                                {exActualReps}/{exTargetReps} ครั้ง
+                              </strong>
                             </span>
                             <span className="ex-pill highlight-correct">
-                              ทำถูกต้อง: <strong>{exCorrectReps}/{exActualReps} ครั้ง</strong>
+                              ทำถูกต้อง:{" "}
+                              <strong>
+                                {exCorrectReps}/{exActualReps} ครั้ง
+                              </strong>
                             </span>
                           </div>
                         </div>
@@ -796,16 +772,14 @@ export function DoctorPatientSessionDetailView({
                           />
                         </div>
 
-                        <div className="accuracy-box-rate">
-                          อัตราความถูกต้อง: {exAccuracy}%
-                        </div>
+                        <div className="accuracy-box-rate">อัตราความถูกต้อง: {exAccuracy}%</div>
                       </div>
                     </div>
 
                     {/* Angle Progression Chart */}
                     <DoctorExerciseAngleChart sess={sess} displayName={meta.displayName} />
 
-                    {/* Per-Set Table */}
+                    {/* Per-Set Table with Expandable Real Per-Repetition Details */}
                     <div className="exercise-sets-table-wrap">
                       <table className="session-sets-table" aria-label={`รายละเอียดเซต ${meta.displayName}`}>
                         <thead>
@@ -816,66 +790,158 @@ export function DoctorPatientSessionDetailView({
                             <th scope="col">องศาสูงสุด</th>
                             <th scope="col">ช่วงเวลา</th>
                             <th scope="col">เวลาที่ใช้</th>
+                            <th scope="col">รายครั้ง</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {sess.sets.map((set, setIdx) => {
+                          {sess.sets.map((set) => {
                             const setCorrect = set.repetitions.filter((r) => r.correct).length;
                             const setActual = set.repetitions.length;
 
-                            // Calculate peak angles
                             const allPeaks = set.repetitions
                               .flatMap((r) => r.metrics)
                               .map((m) => m.peak)
                               .filter((v) => Number.isFinite(v));
 
                             const avgPeak = allPeaks.length
-                              ? (allPeaks.reduce((a, b) => a + b, 0) / allPeaks.length).toFixed(2)
+                              ? (allPeaks.reduce((a, b) => a + b, 0) / allPeaks.length).toFixed(1)
                               : "-";
                             const maxPeak = allPeaks.length
-                              ? Math.max(...allPeaks).toFixed(0)
+                              ? Math.max(...allPeaks).toFixed(1)
                               : "-";
 
-                            // Calculate time window for this set
-                            const cumulativeElapsedBefore = sess.sets
-                              .slice(0, setIdx)
-                              .reduce((sum, s) => sum + (s.elapsed || 300), 0);
-                            const setElapsed = set.elapsed || 300;
+                            // Real timestamp window from savedAt & elapsed seconds
+                            let timeWindowStr = "-";
+                            if (set.savedAt) {
+                              const end = new Date(set.savedAt);
+                              if (Number.isFinite(end.getTime())) {
+                                if (typeof set.elapsed === "number" && Number.isFinite(set.elapsed) && set.elapsed > 0) {
+                                  const start = new Date(end.getTime() - set.elapsed * 1000);
+                                  timeWindowStr = `${formatHourMinute(start)} - ${formatHourMinute(end)} น.`;
+                                } else {
+                                  timeWindowStr = `บันทึก ${formatHourMinute(end)} น.`;
+                                }
+                              }
+                            }
 
-                            const setStart = new Date(
-                              sessionStartDate.getTime() + cumulativeElapsedBefore * 1000
+                            const durationStr = formatDurationThai(
+                              typeof set.elapsed === "number" && Number.isFinite(set.elapsed)
+                                ? set.elapsed
+                                : null
                             );
-                            const setEnd = new Date(setStart.getTime() + setElapsed * 1000);
-                            const timeWindowStr = `${formatHourMinute(setStart)} - ${formatHourMinute(setEnd)}`;
-                            const durationMinStr = `${Math.max(1, Math.round(setElapsed / 60))} นาที`;
 
-                            const repDetailKey = `${sess.code}-set-${set.number}`;
+                            const repDetailKey = `${sess.id}-set-${set.id}`;
                             const isExpanded = !!expandedRepDetails[repDetailKey];
 
                             return (
-                              <tr key={set.id} className="set-row">
-                                <td className="set-col-name">
-                                  <strong>Set {set.number}</strong>
-                                </td>
-                                <td className="set-col-reps">
-                                  <span className="reps-display">
-                                    <strong>{setActual}</strong> / {set.target} ครั้ง
-                                  </span>
-                                  {setActual > 0 && (
-                                    <span className="reps-correct-tag">
-                                      (ถูก {setCorrect})
+                              <Fragment key={set.id}>
+                                <tr className="set-row">
+                                  <td className="set-col-name">
+                                    <strong>Set {set.number}</strong>
+                                  </td>
+                                  <td className="set-col-reps">
+                                    <span className="reps-display">
+                                      <strong>{setActual}</strong> / {set.target} ครั้ง
                                     </span>
-                                  )}
-                                </td>
-                                <td className="set-col-avg">
-                                  <strong>{avgPeak !== "-" ? `${avgPeak}°` : "-"}</strong>
-                                </td>
-                                <td className="set-col-max">
-                                  <strong>{maxPeak !== "-" ? `${maxPeak}°` : "-"}</strong>
-                                </td>
-                                <td className="set-col-window">{timeWindowStr}</td>
-                                <td className="set-col-duration">{durationMinStr}</td>
-                              </tr>
+                                    {setActual > 0 && (
+                                      <span className="reps-correct-tag">(ถูก {setCorrect})</span>
+                                    )}
+                                  </td>
+                                  <td className="set-col-avg">
+                                    <strong>{avgPeak !== "-" ? `${avgPeak}°` : "-"}</strong>
+                                  </td>
+                                  <td className="set-col-max">
+                                    <strong>{maxPeak !== "-" ? `${maxPeak}°` : "-"}</strong>
+                                  </td>
+                                  <td className="set-col-window">{timeWindowStr}</td>
+                                  <td className="set-col-duration">{durationStr}</td>
+                                  <td>
+                                    {setActual > 0 ? (
+                                      <button
+                                        type="button"
+                                        className="btn-nav-outline"
+                                        style={{ padding: "4px 10px", minHeight: "32px", fontSize: "0.8125rem" }}
+                                        onClick={() => toggleRepDetails(repDetailKey)}
+                                        aria-expanded={isExpanded}
+                                      >
+                                        <span>{isExpanded ? "ซ่อน" : "ดูรายครั้ง"}</span>
+                                        {isExpanded ? (
+                                          <ChevronUp size={14} aria-hidden="true" />
+                                        ) : (
+                                          <ChevronDown size={14} aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    ) : (
+                                      <span className="muted">-</span>
+                                    )}
+                                  </td>
+                                </tr>
+                                {isExpanded && setActual > 0 && (
+                                  <tr>
+                                    <td colSpan={7} style={{ background: "var(--ui-soft)", padding: "12px 16px" }}>
+                                      <table
+                                        className="session-sets-table"
+                                        style={{ minWidth: "520px", fontSize: "0.8125rem" }}
+                                        aria-label={`รายละเอียดรายครั้งของ Set ${set.number}`}
+                                      >
+                                        <thead>
+                                          <tr>
+                                            <th scope="col">ครั้งที่</th>
+                                            <th scope="col">ข้าง</th>
+                                            <th scope="col">มุมเริ่ม</th>
+                                            <th scope="col">มุมสูงสุด (Peak)</th>
+                                            <th scope="col">มุมจบ</th>
+                                            <th scope="col">ผลประเมิน form</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {set.repetitions.map((rep) => {
+                                            const m = rep.metrics[0];
+                                            return (
+                                              <tr key={rep.number}>
+                                                <td>#{rep.number}</td>
+                                                <td>{rep.side ? SIDE_LABELS[rep.side] || rep.side : "-"}</td>
+                                                <td>{m?.start !== null && m?.start !== undefined ? `${m.start.toFixed(1)}°` : "-"}</td>
+                                                <td><strong>{m ? `${m.peak.toFixed(1)}°` : "-"}</strong></td>
+                                                <td>{m?.end !== null && m?.end !== undefined ? `${m.end.toFixed(1)}°` : "-"}</td>
+                                                <td>
+                                                  {rep.correct ? (
+                                                    <span
+                                                      style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: "4px",
+                                                        color: "#137c4b",
+                                                        fontWeight: 600,
+                                                      }}
+                                                    >
+                                                      <CheckCircle2 size={14} aria-hidden="true" />
+                                                      ถูกต้องตาม form
+                                                    </span>
+                                                  ) : (
+                                                    <span
+                                                      style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: "4px",
+                                                        color: "#dc2626",
+                                                        fontWeight: 600,
+                                                      }}
+                                                    >
+                                                      <XCircle size={14} aria-hidden="true" />
+                                                      นอกเกณฑ์ form
+                                                    </span>
+                                                  )}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
                             );
                           })}
                         </tbody>

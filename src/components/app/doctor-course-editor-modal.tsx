@@ -69,22 +69,26 @@ export function DoctorCourseEditorModal({
     5: true,
   });
 
-  // Find DB exercise ID for seated-leg-raise (or demo knee extension)
-  const readyDbExercise = catalog.find((c) =>
-    c.name_th.includes("เหยียดขา") || c.name_th.includes("ยกขา") || c.name_th.includes("seated-leg-raise")
-  ) || catalog[0];
+  // Map master exercise code -> DB catalog row (supports both real seated-leg-raise and demo-knee-extension)
+  const findDbExercise = (code: string) =>
+    catalog.find((c) => c.code === code) ||
+    (code === "seated-leg-raise"
+      ? catalog.find((c) => c.code === "demo-knee-extension")
+      : undefined);
+
+  const readyDbExercise = findDbExercise("seated-leg-raise") || catalog[0];
 
   // Selected exercise configurations map
   const [configs, setConfigs] = useState<Record<string, ExerciseConfig>>(() => {
     const initial: Record<string, ExerciseConfig> = {};
     if (template) {
       for (const item of template.exercises) {
-        // match code or use first
-        const code = "seated-leg-raise";
+        const dbCode = item.exercise.code || catalog.find((c) => c.id === item.exercise_id)?.code;
+        const code = dbCode === "demo-knee-extension" ? "seated-leg-raise" : dbCode || "seated-leg-raise";
         initial[code] = {
           exerciseId: item.exercise_id,
           code,
-          side: item.selected_side || "left",
+          side: item.selected_side,
           sets: item.target_sets,
           reps: item.target_reps_per_set,
           frequency: item.sessions_per_day,
@@ -118,13 +122,14 @@ export function DoctorCourseEditorModal({
   };
 
   const handleToggleExercise = (exercise: MasterExercise, checked: boolean) => {
-    if (!exercise.isSelectable || !readyDbExercise) return;
+    const matchedDb = findDbExercise(exercise.code);
+    if (!exercise.isSelectable || !matchedDb) return;
 
     setConfigs((prev) => {
       const next = { ...prev };
       if (checked) {
         next[exercise.code] = {
-          exerciseId: readyDbExercise.id,
+          exerciseId: matchedDb.id,
           code: exercise.code,
           side: exercise.supportsSide ? "left" : null,
           sets: exercise.defaultSets,

@@ -1,13 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { useState, useMemo, useEffect, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { Plus, Save, Pencil, Search, ArrowRight, ChevronUp, ChevronDown, ClipboardList } from "lucide-react";
 import { PageHeading, EmptyState } from "./shell";
 import type { staffPatientData, staffTemplates, staffCatalog } from "@/lib/doctor-service";
 import { ResultsHistory } from "./results-views";
 import { requestId as newRequestId } from "@/lib/request-id";
-import { getPrototypeDoctorPatients } from "@/lib/prototype-doctor-patients";
 
 async function submit(url: string, method: string, body: unknown) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -56,10 +55,6 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
   const [pageSize, setPageSize] = useState(9);
   const [pageSizeInput, setPageSizeInput] = useState("9");
   const [page, setPage] = useState(0);
-
-  const displayPatients = useMemo(() => {
-    return patients.length >= 9 ? patients : getPrototypeDoctorPatients(patients);
-  }, [patients]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -113,15 +108,12 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
   }
 
   const q = query.trim().toLowerCase();
-  const filtered = displayPatients.filter(patient => {
+  const filtered = patients.filter(patient => {
     if (!q) return true;
     return (
       patient.full_name.toLowerCase().includes(q) ||
       (patient.hn && patient.hn.toLowerCase().includes(q)) ||
-      (patient.phone && patient.phone.toLowerCase().includes(q)) ||
-      q.includes("demo") ||
-      "more-demo-01".includes(q) ||
-      "more-demo-02".includes(q)
+      (patient.phone && patient.phone.toLowerCase().includes(q))
     );
   });
 
@@ -196,7 +188,7 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
         </div>
 
         {!filtered.length ? (
-          <EmptyState title="ไม่พบผู้ป่วยที่ค้นหา">
+          <EmptyState title={patients.length === 0 ? "ยังไม่มีผู้ป่วยลงทะเบียนในระบบ" : "ไม่พบผู้ป่วยที่ค้นหา"}>
             {query && (
               <button
                 type="button"
@@ -213,7 +205,7 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
           </EmptyState>
         ) : (
           <div className="doctor-overview-table" role="feed" aria-label="รายชื่อผู้ป่วย">
-            {rows.map((patient, index) => {
+            {rows.map(patient => {
               const sexLabel = patient.sex
                 ? patient.sex.toLowerCase() === "male" || patient.sex === "ชาย"
                   ? "ชาย"
@@ -222,11 +214,11 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
                   : patient.sex
                 : "-";
               const ageAndSex = patient.age !== null ? `${patient.age} ปี · ${sexLabel}` : sexLabel !== "-" ? sexLabel : "-";
-              const sessionText = patient.sessionCount > 0 ? `กายภาพครั้งที่ ${patient.sessionCount}` : "ยังไม่มีประวัติกายภาพ";
+              const sessionText = patient.sessionCount > 0 ? `กายภาพ ${patient.sessionCount} ครั้ง` : "ยังไม่มีประวัติกายภาพ";
               const lastUpdateText = patient.lastUpdated ? `อัปเดตล่าสุด ${formatThaiDate(patient.lastUpdated)}` : "-";
 
               return (
-                <article className="doctor-overview-row patient-row" key={`${patient.hn}-${patient.full_name}-${index}`}>
+                <article className="doctor-overview-row patient-row" key={patient.patient_id}>
                   <div className="row-col col-hn">
                     <span className="hn-text">{patient.hn || "-"}</span>
                   </div>

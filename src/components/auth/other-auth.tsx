@@ -76,7 +76,7 @@ export function OtherAuth({ recovery = false }: { recovery?: boolean }) {
                   id="doctor-login-name"
                   name="login-name"
                   label="ชื่อเข้าสู่ระบบ"
-                  placeholder="กรอกชื่อเข้าสู่ระบบ (เช่น more-demo-doctor)"
+                  placeholder="กรอกชื่อเข้าสู่ระบบบุคลากร"
                   autoComplete="username"
                   maxLength={30}
                   required
