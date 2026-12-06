@@ -5,7 +5,7 @@ import { AccountError, object, onlyFields } from "./account-validation";
 import { trainingDay } from "./training-calendar";
 import { routineNow } from "./routine-clock";
 import { routineProgress } from "./routine-progress";
-import { approvedPoseCriteria } from "./pose/approved-criteria";
+import { approvedPoseCriteria, resolveExerciseCriteria } from "./pose/approved-criteria";
 import { demoCriteria } from "./demo-policy";
 import { poseEngine } from "./pose/engines/registry";
 import { poseLandmarkNames } from "./pose/landmarks";
@@ -50,7 +50,12 @@ async function eligible(tx: Prisma.TransactionClient, daily: Daily, now: Date) {
 }
 async function criteriaFor(tx: Prisma.TransactionClient, daily: Daily, side: Side, provider: Provider) {
   if (daily.selected_side && !["both", "none", side].includes(daily.selected_side)) throw new AccountError("ข้างที่ฝึกไม่ตรงกับรายการฝึก", 422);
-  const criteria = provider(daily.exercise.code, side) || (provider === defaultProvider ? await demoCriteria(daily.day.patient_id, daily.exercise_id, side) : undefined);
+  const criteria =
+    provider(daily.exercise.code, side) ||
+    (provider === defaultProvider
+      ? (await resolveExerciseCriteria(daily.exercise.code, daily.exercise_id, side, tx)) ||
+        (await demoCriteria(daily.day.patient_id, daily.exercise_id, side))
+      : undefined);
   if (!criteria || criteria.exerciseCode !== daily.exercise.code || !daily.exercise.supports_side_selection) throw unavailable();
   const metric = await tx.exerciseAngleMetric.findFirst({ where: { id: criteria.metricId, exercise_id: daily.exercise_id, is_primary: true, definition_version: criteria.definitionVersion } });
   if (!metric || metric.reference_axis !== null || criteria.landmarks.some(index => !Number.isInteger(index) || index < 0 || index >= poseLandmarkNames.length) || [metric.landmark_a, metric.landmark_b, metric.landmark_c].some((name, i) => name !== poseLandmarkNames[criteria.landmarks[i]])) throw unavailable();

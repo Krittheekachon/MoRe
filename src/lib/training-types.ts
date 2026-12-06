@@ -18,6 +18,7 @@ export type DailyTrainingItem = {
   targetSets: number; targetReps: number; savedSets: number; status: "not_started" | "in_progress" | "completed";
   instructions: string | null; canStart: boolean;
   completedSets?: number; progressSets?: number;
+  sideProgress?: { left: { completed: number; target: number }; right: { completed: number; target: number } };
 };
 export type DailyTraining = {
   date: string; dayId: number | null; items: DailyTrainingItem[]; totalSets: number;

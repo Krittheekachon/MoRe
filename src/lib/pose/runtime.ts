@@ -26,7 +26,7 @@ export function openPoseRuntime(video: HTMLVideoElement, onFrame: (frame: PoseFr
   async function tick(timestamp: number) {
     if (disposed) return;
     raf = requestAnimationFrame(tick);
-    if (!ready || busy || video.readyState < 2 || video.currentTime === lastVideoTime || timestamp - lastSent < 100) return;
+    if (!ready || busy || video.readyState < 2 || video.currentTime === lastVideoTime || timestamp - lastSent < 50) return;
     busy = true; lastVideoTime = video.currentTime; lastSent = timestamp;
     try {
       const bitmap = await createImageBitmap(video);

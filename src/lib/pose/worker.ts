@@ -4,22 +4,38 @@ import { poseModelPath } from "./model-config";
 
 let task: PoseLandmarker | null = null;
 let closed = false;
+
+async function createLandmarker(files: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, modelAssetPath: string, delegate: "GPU" | "CPU") {
+  return PoseLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath, delegate },
+    runningMode: "VIDEO",
+    numPoses: 1,
+    outputSegmentationMasks: false,
+    minPoseDetectionConfidence: poseTrackingConfig.minPoseDetectionConfidence,
+    minPosePresenceConfidence: poseTrackingConfig.minPosePresenceConfidence,
+    minTrackingConfidence: poseTrackingConfig.minTrackingConfidence,
+    canvas: new OffscreenCanvas(1, 1),
+  });
+}
+
 self.onmessage = async (event: MessageEvent) => {
   const message = event.data;
   if (message.type === "close") { closed = true; task?.close(); task = null; self.postMessage({ type: "closed" }); return; }
   if (message.type === "init") {
     try {
       const files = await FilesetResolver.forVisionTasks(`${message.origin}/mediapipe/wasm`);
-      const created = await PoseLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: `${message.origin}${poseModelPath(message.model)}`, delegate: "CPU" },
-        runningMode: "VIDEO", numPoses: 1, outputSegmentationMasks: false,
-        minPoseDetectionConfidence: poseTrackingConfig.minPoseDetectionConfidence,
-        minPosePresenceConfidence: poseTrackingConfig.minPosePresenceConfidence,
-        minTrackingConfidence: poseTrackingConfig.minTrackingConfidence,
-        canvas: new OffscreenCanvas(1, 1),
-      });
+      const modelAssetPath = `${message.origin}${poseModelPath(message.model)}`;
+      let activeDelegate: "GPU" | "CPU" = "GPU";
+      let created: PoseLandmarker;
+      try {
+        created = await createLandmarker(files, modelAssetPath, "GPU");
+      } catch {
+        activeDelegate = "CPU";
+        created = await createLandmarker(files, modelAssetPath, "CPU");
+      }
       if (closed) { created.close(); return; }
-      task = created; self.postMessage({ type: "ready" });
+      task = created;
+      self.postMessage({ type: "ready", delegate: activeDelegate });
     } catch { self.postMessage({ type: "error" }); }
     return;
   }

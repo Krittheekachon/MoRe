@@ -142,9 +142,9 @@ type Daily = Prisma.DailyExerciseGetPayload<{ include: typeof dailyRelations }>;
 
 function dailyDTO(item: Daily, today: string): DailyTrainingItem {
   const progress = routineProgress(item.target_sets,item.target_reps_per_set,item.selected_side,item.sessions.flatMap(session=>session.sets.map(set=>({count:set._count.repetitions,side:set.repetitions[0]?.selected_side ?? session.cameraChecks[0]?.selected_side ?? item.selected_side}))));
-  const { savedSets, completedSets, progressSets } = progress;
+  const { savedSets, completedSets, progressSets, sideProgress } = progress;
   const status = progress.completed ? "completed" : savedSets > 0 || item.started_at ? "in_progress" : "not_started";
-  return { id: item.id, planId: item.planExercise.plan_id, exercise: exerciseDTO(item.exercise), side: item.selected_side, targetSets: progress.requiredSets, targetReps: item.target_reps_per_set, savedSets, completedSets, progressSets, status,
+  return { id: item.id, planId: item.planExercise.plan_id, exercise: exerciseDTO(item.exercise), side: item.selected_side, targetSets: progress.requiredSets, targetReps: item.target_reps_per_set, savedSets, completedSets, progressSets, ...(sideProgress ? { sideProgress } : {}), status,
     instructions: item.exercise.code === demoExerciseCode && cameraTestEnabled() ? `โหมดทดสอบกล้อง · ขา${item.selected_side === "right" ? "ขวา" : "ซ้าย"} ${item.target_sets} เซต × ${item.target_reps_per_set} ครั้ง · เริ่ม 75–105° เหยียด ≥120° แล้วกลับ · เกณฑ์ทดสอบซอฟต์แวร์เท่านั้น` : item.planExercise.instruction_override,
     canStart: !progress.completed && item.day.local_date.toISOString().slice(0, 10) === today && !item.day.is_closed && item.exercise.is_active && item.exercise.module.is_active };
 }

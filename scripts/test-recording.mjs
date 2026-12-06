@@ -109,7 +109,7 @@ async function main() {
   check((await api(`/api/patient/training/sets/${bSlot.setId}`, payload)).status === 404, "HTTP cannot save another owner", "api");
   check((await api(`/api/patient/training/sets/${slot.setId}`, payload, false)).status === 401, "HTTP requires session", "api");
   check((await api(`/api/patient/training/sets/${slot.setId}`, payload, true, "http://evil.invalid")).status === 403, "HTTP rejects cross origin", "api");
-  check((await api(`/api/patient/training/daily/${accounts[0].cameraDaily}/recording`, { side: "left" })).status === 422, "HTTP cannot use unapproved knee criteria", "api");
+  check((await api(`/api/patient/training/daily/${dailyA}/recording`, { side: "left" })).status === 422, "HTTP cannot use unconfigured exercise criteria", "api");
   delete accounts[0].cookie;
   accounts[0].origin = origin;
   fs.mkdirSync(path.dirname(generated), { recursive: true });

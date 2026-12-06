@@ -12,7 +12,7 @@ import { cameraTestEnabled, demoEnabled, demoExerciseCode, isDemoPatient } from 
 import { TrainingHome, TrainingExercises, TrainingGuide, TrainingPlanSelection } from "@/components/app/training-views";
 import { CameraView } from "@/components/app/camera-view";
 import { PoseCamera } from "@/components/app/pose-camera";
-import { approvedPoseCriteria } from "@/lib/pose/approved-criteria";
+import { hasExerciseCriteria } from "@/lib/pose/approved-criteria";
 import { exercises, type ExerciseId } from "@/lib/demo-data";
 import { requirePatient } from "@/lib/account-session";
 import { listTrainingTemplates, readTrainingPlan, readDailyTraining, readTrainingHistory, readCameraAssignment, readRoutineHistory } from "@/lib/training-service";
@@ -70,7 +70,7 @@ export default async function PatientPage({ params, searchParams }: { params: Pr
     else if (path === "exercises") content = <TrainingExercises patient={patient} today={today!} />;
     else if (path === "plan") content = <TrainingPlanSelection templates={templates} activePlan={activePlan} demo={demo} />;
     else if (segments[2] === "guide") content = <TrainingGuide item={assignment!} />;
-    else if (segments[2] === "camera" && (!!approvedPoseCriteria[assignment!.exercise.code] || ["seated-leg-raise", demoExerciseCode].includes(assignment!.exercise.code))) content = <PoseCamera key={assignment!.id} assignment={assignment!} cameraTest={cameraTest && assignment!.exercise.code === demoExerciseCode} demo={demo && assignment!.exercise.code === demoExerciseCode} approvalAvailable={!!approvedPoseCriteria[assignment!.exercise.code] || ((cameraTest || demo) && assignment!.exercise.code === demoExerciseCode)} />;
+    else if (segments[2] === "camera" && (hasExerciseCriteria(assignment!.exercise.code) || assignment!.exercise.code === demoExerciseCode)) content = <PoseCamera key={assignment!.id} assignment={assignment!} cameraTest={cameraTest && assignment!.exercise.code === demoExerciseCode} demo={demo && assignment!.exercise.code === demoExerciseCode} approvalAvailable={hasExerciseCriteria(assignment!.exercise.code) || ((cameraTest || demo) && assignment!.exercise.code === demoExerciseCode)} />;
     else content = <CameraView key={assignment!.id} id={assignment!.exercise.code} assignment={assignment} resultOnly={segments[2] === "result"} />;
   }
   else if (path === "progress" || path === "progress/calendar" || (segments[0] === "progress" && segments[1] === "exercises" && segments.length === 3)) {

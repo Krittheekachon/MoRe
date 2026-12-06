@@ -10,7 +10,7 @@ Use `PoseChainContinuity` only for the mock exercise. Current user decision: no 
 
 Tune engineering values in `chainTrackingConfig`, not exercise angle ranges. Source aspect ratio corrects normalized distances. Image-2D segment consistency is sensitive to perspective, so test fast real motion and oblique views, not only jitter. Consult docs/training-audio.md when changing readiness cancellation.
 
-Preserve the user-selected `defaultPoseModel` (currently Heavy); do not reset it to Full. Provision the selected model on each machine. Developer model switch awaits old runtime disposal; reject old async callbacks using generation and monotonic timestamps, never run two workers. Use `model-config.ts` and checksum-verified `setup-pose-assets.mjs --heavy`; assets are local/ignored, not stored in patient DB.
+Preserve the user-selected `defaultPoseModel` (currently Full with GPU→CPU worker delegate fallback for mobile responsiveness; Heavy remains selectable in `/developer`). Provision both Full and Heavy models on each machine with `setup-pose-assets.mjs`. Developer model switch awaits old runtime disposal; reject old async callbacks using generation and monotonic timestamps, never run two workers. Use `model-config.ts` and checksum-verified `setup-pose-assets.mjs`; assets are local/ignored, not stored in patient DB.
 
 Run chain-continuity and existing tracking/smoothing/readiness/audio checks plus the guide's direct/refresh/browser lifecycle tests. Separate synthetic/blank-video lifecycle evidence from same-clip human Full/Heavy comparison and physical iPad measurements. Do not promise accuracy that was not measured. Update the detailed guide from confirmed results.
 

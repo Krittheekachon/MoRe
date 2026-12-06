@@ -402,6 +402,16 @@ export function TrainingPlanSelection({ templates, activePlan, demo = false }: {
 }
 
 export function TrainingGuide({ item }: { item: DailyTrainingItem }) {
-  if (item.exercise.code === "demo-knee-extension") return <KneeExerciseGuide name={item.exercise.name} cameraHref={trainingHref(item, "camera")} canStart={item.canStart} targetSets={item.targetSets} targetReps={item.targetReps} />;
+  if (item.exercise.code === "demo-knee-extension" || item.exercise.code === "seated-leg-raise") {
+    return (
+      <KneeExerciseGuide
+        name={item.exercise.name}
+        cameraHref={trainingHref(item, "camera")}
+        canStart={item.canStart}
+        targetSets={item.targetSets}
+        targetReps={item.targetReps}
+      />
+    );
+  }
   return <><PageHeading title={item.exercise.name} subtitle={`หมวด ${item.exercise.module} · ${item.exercise.english}`} back="/patient/exercises" /><div className="exercise-guide-stack"><section><div className="guide-placeholder"><Video size={40} aria-hidden="true" /><p>ยังไม่มีสื่อสาธิตจากทีมกายภาพ</p></div><dl className="data-list"><div><dt>มุมกล้อง</dt><dd>{item.exercise.view || "ยังไม่ระบุ"}</dd></div><div><dt>ข้างที่ฝึก</dt><dd>{sides[item.side || ""] || (item.exercise.supportsSide ? "เลือกก่อนฝึก" : "ไม่แยกข้าง")}</dd></div><div><dt>เป้าหมายวันนี้</dt><dd>{item.targetSets} เซต · {item.targetReps} ครั้ง / เซต</dd></div></dl></section><section><h2>เตรียมก่อนฝึก</h2>{item.instructions && <p className="training-instructions">{item.instructions}</p>}{item.exercise.tutorial ? <p className="training-instructions">{item.exercise.tutorial}</p> : <p>กรุณาปฏิบัติตามคำแนะนำจากทีมรักษา</p>}<div className="action-row">{item.canStart ? <Link className="command primary" href={trainingHref(item, "camera")}>ไปหน้ากล้อง <ArrowRight size={18} /></Link> : <p className="notice">รายการนี้ไม่สามารถเริ่มฝึกได้</p>}</div></section></div></>;
 }

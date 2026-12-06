@@ -3,7 +3,7 @@
 import "./pose-camera.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Info, LogOut, Pause, Play, RotateCcw, Save } from "lucide-react";
+import { Camera, ChevronDown, ChevronUp, Info, LogOut, Pause, Play, RotateCcw, Save, X } from "lucide-react";
 import { DisplaySettings, useTrainingAudioSettings } from "./display-settings";
 import { KneeAudio, selectedAnkleUnclear } from "@/lib/audio/knee-audio";
 import { SavedSetSummary, savedSetDialogClass } from "./saved-set-summary";
@@ -24,6 +24,7 @@ import type { PoseFeedback } from "@/lib/pose/feedback-types";
 import { openPoseRuntime, type PoseFrame, type PoseRuntime } from "@/lib/pose/runtime";
 import type { PoseCriteria, RecordingSlot, SavedSet, SaveSetInput, Side } from "@/lib/pose/types";
 
+const monotonicNow = () => performance.now();
 async function request<T>(url: string, method: string, body?: unknown): Promise<T> {
   const response = await fetch(url, { method, cache: "no-store", signal: AbortSignal.timeout(15000), ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
   const result = await response.json();
@@ -36,9 +37,29 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
   const router = useRouter();
   const { audioEnabled, voice } = useTrainingAudioSettings();
   const [sound] = useState(() => new KneeAudio());
-  const audioSupported = assignment.exercise.code === "demo-knee-extension";
+  const kneePoseSupported = assignment.exercise.code === "demo-knee-extension" || assignment.exercise.code === "seated-leg-raise";
+  const audioSupported = kneePoseSupported;
   useEffect(() => { sound.reset(); sound.player.configure(audioEnabled && audioSupported, voice); }, [sound, audioEnabled, voice, audioSupported]);
-  const [side, setSide] = useState(assignment.side === "left" || assignment.side === "right" ? assignment.side : "");
+  const isBilateral = assignment.side === "both";
+  const perSideTarget = assignment.sideProgress?.left.target ?? (isBilateral ? Math.max(1, Math.floor(assignment.targetSets / 2)) : assignment.targetSets);
+  const [sideCounts, setSideCounts] = useState<{ left: number; right: number }>({
+    left: assignment.sideProgress?.left.completed ?? 0,
+    right: assignment.sideProgress?.right.completed ?? 0,
+  });
+  const [side, setSide] = useState<string>(() => {
+    if (assignment.side === "left" || assignment.side === "right") return assignment.side;
+    if (assignment.side === "both") {
+      const leftDone = assignment.sideProgress?.left.completed ?? 0;
+      const rightDone = assignment.sideProgress?.right.completed ?? 0;
+      return leftDone < perSideTarget ? "left" : rightDone < perSideTarget ? "right" : "left";
+    }
+    return "";
+  });
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState(false);
+  const [guideExpanded, setGuideExpanded] = useState(false);
+  const [sideNotice, setSideNotice] = useState("");
+  const dragStartY = useRef<number | null>(null);
   const [camera, setCamera] = useState(false); const [opening, setOpening] = useState(false);
 
   const [modelStatus, setModelStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -46,7 +67,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
   const [definition, setDefinition] = useState<PoseCriteria | null>(null);
   const measurement = useRef<PoseCriteria | null>(null);
   const criteriaRequest = useRef(0);
-  const inspectRequired = assignment.exercise.code === "demo-knee-extension";
+  const inspectRequired = kneePoseSupported;
   const [chainGuard] = useState(() => new PoseChainContinuity());
   const confirmedChain = useRef(false);
   const [chainConfirmed, setChainConfirmed] = useState(false);
@@ -114,7 +135,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
     activeSince.current = null; active.current = false; cycle.current?.interrupt();
     trackingQuality.current.reset(); filters.image.reset(); filters.world.reset(); preparation.current = null;
     overlay.current = null;
-    if (mounted.current) { setRunning(false); setPaused(!!slot.current); setSeconds(elapsedSeconds()); }
+    if (mounted.current) { setRunning(false); setPaused(!!slot.current); setSeconds(elapsedSeconds()); if (slot.current) setPanelCollapsed(false); }
   }, [elapsedSeconds, filters, sound]);
   const closeCamera = useCallback(() => {
     criteriaRequest.current++; resetChain(); generation.current++; pauseLocally(); runtimeDisposal.current = runtime.current?.dispose() ?? runtimeDisposal.current; runtime.current = null;
@@ -139,6 +160,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
   async function chooseSide(value: Side) {
     if (value === side) return;
     sound.reset(0);
+    setSideNotice(""); setPlanSetNumber(null);
     resetChain(); setSide(value); cycle.current?.interrupt(); overlay.current = null; preparation.current = null;
     trackingQuality.current.reset(); filters.image.reset(); filters.world.reset();
     measurement.current = null; setDefinition(null); setCurrentAngle(null); setPreparationView(null); setLandmarkTracking([]);
@@ -232,7 +254,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       const lastCompleted = counter.repetitions.at(-1);
       if (audioSupported && !sound.paused) {
         if (!selectedAnkleUnclear(result.points, definition)) sound.player.cancel("ankle");
-        if (!feedbackAllowed || !counting) sound.guidance(!trusted && result.points.length ? "จุดวัดไม่ชัด" : view?.message ?? "", !result.points.length, selectedAnkleUnclear(result.points, definition));
+        if (counting && !feedbackAllowed) sound.guidance(!trusted && result.points.length ? "จุดวัดไม่ชัด" : view?.message ?? "", !result.points.length, selectedAnkleUnclear(result.points, definition));
         if (counting) sound.movement(counter.repetitions.length, counter.movement.phase === "moving", feedbackAllowed && trusted, angle, definition.correctPeak.min, result.at);
       }
       if (developer && refreshView) setDebugView({ preparation: preparation.current?.gate.debug ?? null, counter: counter.debug,
@@ -316,7 +338,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       if (!navigator.mediaDevices?.getUserMedia || !window.Worker || !window.OffscreenCanvas || !window.createImageBitmap) throw new Error("อุปกรณ์หรือ browser นี้ยังไม่รองรับกล้องและการตรวจท่า กรุณาอัปเดต browser");
       let expired = false;
       let permissionTimer: ReturnType<typeof setTimeout> | undefined;
-      const permission = navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }).then(value => {
+      const permission = navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }).then(value => {
         if (expired) value.getTracks().forEach(track => track.stop());
         return value;
       });
@@ -335,10 +357,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       }
       await runtimeDisposal.current;
       if (!mounted.current || generation.current !== attempt) return;
-      runtime.current = openPoseRuntime(video.current!, result => { if (generation.current === attempt) frame(result); }, status => { if (!mounted.current || generation.current !== attempt) return; setModelStatus(status); if (status === "error") { pauseLocally(); setError("โหลดหรือประมวลผลการตรวจท่าไม่ได้ กรุณาปิดกล้องแล้วลองใหม่"); } }, selectedModel.current);
+      runtime.current = openPoseRuntime(video.current!, result => { if (generation.current === attempt) frame(result); }, status => { if (!mounted.current || generation.current !== attempt) return; setModelStatus(status); if (status === "error") { pauseLocally(); setPanelCollapsed(false); setError("โหลดหรือประมวลผลการตรวจท่าไม่ได้ กรุณาปิดกล้องแล้วลองใหม่"); } }, selectedModel.current);
       acquired.getVideoTracks()[0].onended = closeCamera;
-      sound.setPaused(false);
-      if (audioSupported) void sound.player.play("intro", 3);
+      sound.setPaused(true);
     } catch (cause) {
       if (generation.current === attempt) { closeCamera(); if (mounted.current) setError(cause instanceof Error && cause.message === "CAMERA_HTTPS" ? "กล้องต้องใช้ HTTPS หรือ localhost บนมือถือ/iPad ให้เปิด URL HTTPS ที่เชื่อถือใบรับรองแล้ว" : cause instanceof DOMException && cause.name === "NotAllowedError" ? "ไม่ได้รับสิทธิ์กล้อง กรุณาอนุญาตกล้องใน browser" : cause instanceof DOMException && cause.name === "NotFoundError" ? "ไม่พบกล้อง กรุณาตรวจอุปกรณ์กล้อง" : cause instanceof DOMException && cause.name === "NotReadableError" ? "กล้องถูกใช้งานหรือเปิดไม่ได้ กรุณาปิดแอปอื่นที่ใช้กล้อง" : cause instanceof Error ? cause.message : "เปิดกล้องไม่ได้ กรุณาตรวจอุปกรณ์และลองใหม่"); }
     } finally { if (mounted.current) setOpening(false); }
@@ -395,8 +416,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       preparation.current = null;
       sound.reset(cycle.current?.repetitions.length ?? 0);
       sound.setPaused(false);
-      active.current = true; activeSince.current = performance.now(); setPaused(false); setRunning(true);
-    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "เริ่มฝึกไม่ได้"); }
+      active.current = true; activeSince.current = monotonicNow(); setPaused(false); setRunning(true); setSideNotice("");
+      if (!developer) setPanelCollapsed(true);
+    } catch (cause) { if (mounted.current) { setPanelCollapsed(false); setError(cause instanceof Error ? cause.message : "เริ่มฝึกไม่ได้"); } }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
   async function simulate() {
@@ -422,10 +444,13 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
     try {
       const result = await request<SavedSet>(`/api/patient/training/sets/${slot.current.setId}`, "POST", frozen.current);
       if (testToolsStopped.current || !mounted.current) return;
-      savedBase.current = result.reps; frozen.current = null; setHasSlot(false); setSaveUncertain(false); summaryOpen.current = true; setSummary(result); setPlanSetNumber(result.setNumber); setPaused(false);
+      savedBase.current = result.reps; frozen.current = null; setHasSlot(false); setSaveUncertain(false); summaryOpen.current = true; setSummary(result); setPlanSetNumber(result.setNumber); setPaused(false); setPanelCollapsed(false);
+      if (result.setCompleted && (side === "left" || side === "right")) {
+        setSideCounts(prev => ({ ...prev, [side]: Math.min(perSideTarget, Math.max(prev[side], result.setNumber)) }));
+      }
       // Refreshing a completed camera route would replace its summary with the eligibility guard.
       dialog.current?.showModal();
-    } catch { if (mounted.current) setError("ยังยืนยันการบันทึกไม่ได้ ผลเซตยังอยู่ กรุณากดบันทึกเพื่อลองอีกครั้ง"); }
+    } catch { if (mounted.current) { setPanelCollapsed(false); setError("ยังยืนยันการบันทึกไม่ได้ ผลเซตยังอยู่ กรุณากดบันทึกเพื่อลองอีกครั้ง"); } }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
   function continueAfterSave() {
@@ -460,25 +485,155 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       overlay.current = null; setDebugView(null); setDeveloperView(null); developerFrameAt.current = null;
       preparation.current = null; setPreparationView(null); lastViewAt.current = -Infinity;
       resetChain();
-      if (!exit) sound.resetForNewSet(!!stream.current);
-      if (!exit && assignment.side === "both") { setSide(""); measurement.current = null; setDefinition(null); }
+      if (!exit) sound.resetForNewSet(false);
+      if (!exit && isBilateral && (side === "left" || side === "right")) {
+        setPlanSetNumber(null);
+        const currentDone = sideCounts[side];
+        const otherSide: Side = side === "left" ? "right" : "left";
+        if (currentDone >= perSideTarget && sideCounts[otherSide] < perSideTarget) {
+          void chooseSide(otherSide);
+          setSideNotice(`ข้าง${side === "left" ? "ซ้าย" : "ขวา"}ครบ ${perSideTarget} เซตแล้ว เปลี่ยนเป็นข้าง${otherSide === "left" ? "ซ้าย" : "ขวา"}อัตโนมัติ`);
+        }
+      } else if (!exit) {
+        setPlanSetNumber(null);
+      }
       if (exit) { closeCamera(); router.push(developer ? "/developer" : "/patient/exercises"); }
     } catch { setError("ยกเลิกเซตไม่สำเร็จ ผลที่ยังไม่บันทึกยังอยู่ กรุณาลองใหม่"); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
+  const activeSide: Side | "" = side === "left" || side === "right" ? side : "";
+  const currentSideDone = activeSide ? sideCounts[activeSide] : 0;
+  const displayedSetNumber = planSetNumber ?? (isBilateral && activeSide ? Math.min(perSideTarget, currentSideDone + 1) : Math.min(assignment.targetSets, (assignment.completedSets ?? 0) + 1));
+  const displayedTargetSets = isBilateral ? perSideTarget : assignment.targetSets;
+  const totalBilateralDone = sideCounts.left + sideCounts.right;
+  const startDisabled = busy || saveUncertain || !!summary || (!running && (!approvalAvailable || (!simulation && (modelStatus !== "ready" || !camera)) || !side || (isBilateral && !!activeSide && sideCounts[activeSide] >= perSideTarget)));
+  const canPickSide = isBilateral || !assignment.side || assignment.side === "none";
+
   return <div className="pose-session" data-inspecting={inspectRequired && camera && !chainConfirmed}>
       <div className="pose-camera-stage"><div className="pose-camera-frame">
       <div className="camera-view pose-preview"><video ref={video} playsInline muted aria-label="ภาพกล้องสด" /><canvas ref={canvas} aria-hidden="true" /></div>
-      <header className="pose-session-header"><div className="pose-session-title"><h1>{assignment.exercise.name}</h1><p>เซต {planSetNumber ?? "?"} / {assignment.targetSets}</p></div><div className="pose-session-tools"><button className="command" disabled={opening || busy || saveUncertain} onClick={camera ? closeCamera : openCamera}><Camera size={18} />{opening ? "กำลังเปิดกล้อง" : camera ? "ปิดกล้อง" : "เปิดกล้อง"}</button><button className="command" aria-label="รายละเอียดท่า" title="รายละเอียดท่า" disabled={busy || saveUncertain} onClick={async () => { if (running) await toggle(); details.current?.showModal(); }}><Info size={18} /><span>รายละเอียดท่า</span></button></div></header>
-      {!camera && <div className="camera-placeholder"><Camera size={48} /><p>กล้องยังไม่เปิด</p></div>}
+      <header className="pose-session-header"><div className="pose-session-title"><h1>{assignment.exercise.name}</h1><p>{activeSide ? `ข้าง${activeSide === "left" ? "ซ้าย" : "ขวา"} · ` : ""}เซต {displayedSetNumber} / {displayedTargetSets}{isBilateral && <span className="pose-set-total">(รวม {totalBilateralDone}/{assignment.targetSets})</span>}</p></div><div className="pose-session-tools"><button className="command" disabled={opening || busy || saveUncertain} onClick={camera ? closeCamera : openCamera}><Camera size={18} />{opening ? "กำลังเปิดกล้อง" : camera ? "ปิดกล้อง" : "เปิดกล้อง"}</button><button className="command" aria-label="รายละเอียดท่า" title="รายละเอียดท่า" disabled={busy || saveUncertain} onClick={async () => { if (running) await toggle(); details.current?.showModal(); }}><Info size={18} /><span>รายละเอียดท่า</span></button></div></header>
+      {!camera && <div className="camera-placeholder"><Camera size={48} /><p>กดปุ่ม &ldquo;เปิดกล้อง&rdquo; เพื่อเริ่ม</p></div>}
       </div></div>
-      {inspectRequired && camera && !summary && !chainConfirmed && <aside className="pose-chain-check" aria-label="ตรวจท่าเตรียมอัตโนมัติ"><strong>{running ? "กำลังตรวจท่าเตรียม" : "กดเริ่ม แล้วนั่งเข้าท่าเตรียม"}</strong><p>{running ? preparationView?.message || "ให้กล้องเห็นสะโพก เข่า และข้อเท้าข้างที่ฝึกชัดเจน" : "ระบบจะตรวจท่าและนับถอยหลังเมื่อพร้อม โดยไม่ต้องกดยืนยันอีก"}</p><details><summary>วิธีจัดตำแหน่ง</summary><p>หันด้านข้างให้กล้อง ให้เห็นสะโพก เข่า และข้อเท้าข้างที่ฝึก แยกขาไม่ให้ซ้อนกัน ใช้แสงเพียงพอ เอาเสื้อที่ผูกเอวออก และจัดชายกางเกงไม่ให้บังข้อเท้า</p></details></aside>}
-      {camera && !summary && (!inspectRequired || chainConfirmed) && modelStatus === "ready" && ((preparationView && (!preparationView.ready || preparationView.countdownRemaining !== undefined)) || trackingUnreliable || tracking === "ไม่พบร่างกาย / tracking ขาดหาย") && <aside className="pose-tracking-card" data-ready={preparationView?.ready || false} role="alert" aria-live="polite" aria-label="คำแนะนำจัดตำแหน่งกล้อง"><Info size={24} aria-hidden="true" /><div><strong>{inspectRequired && chainConfirmed && trackingUnreliable ? (chainReason === "ankle-geometry" ? "ให้กล้องเห็นข้อเท้าข้างที่ฝึกชัดเจน" : "ตรวจจับข้างที่ฝึกไม่ชัด กรุณาจัดตำแหน่งใหม่") : (preparationView?.message && (!developer && preparationView.message.includes("°") ? "นั่งบนเก้าอี้ให้มั่นคง หลังตรง และไม่โยกลำตัว" : preparationView.message)) || (tracking === "จุดวัดไม่ชัดเจน กรุณาจัดกล้องใหม่" ? "จุดวัดไม่ชัดเจน" : "ไม่พบร่างกาย")}</strong>{developer && preparationView ? <p>เข่า {preparationView.knee === null ? "—" : `${Math.round(preparationView.knee)}°`} · ลำตัว {preparationView.torso === null ? "—" : `${Math.round(preparationView.torso)}°`}</p> : <p>ปรับตำแหน่งตัวหรือกล้องให้เห็นข้อต่อที่ใช้วัดครบ และไม่ถูกบัง</p>}{developer && !preparationView && landmarkTracking.length > 0 && <p className="pose-tracking-points">{landmarkTracking.map(label => `${label.name}: ${Math.round(label.confidence * 100)}% vis`).join(" · ")}</p>}</div></aside>}
-      <section className="pose-control-card" aria-label="เมนูฝึก"><div className="pose-card-tools"><button className="command pose-exit" disabled={busy || saveUncertain} onClick={() => discard(true)}><LogOut size={18} />ออก</button><span>{running ? (inspectRequired && !chainConfirmed ? "กำลังตรวจท่าเตรียม" : "กำลังฝึก") : paused ? "พักการฝึก" : "พร้อมเริ่ม"}</span><button className="icon-command" aria-label="รีเซ็ตเซต" title="รีเซ็ตเซต" disabled={busy || saveUncertain} onClick={() => discard(false)}><RotateCcw size={22} /></button></div>
+      {inspectRequired && camera && running && !summary && !chainConfirmed && !guideDismissed && (
+        <aside className="pose-chain-check" aria-label="ตรวจท่าเตรียมอัตโนมัติ">
+          <div className="pose-chain-pill-row">
+            <span className="pose-chain-pill-text">
+              {running ? preparationView?.message || "กำลังตรวจท่าเตรียม · ให้เห็นสะโพก เข่า ข้อเท้า" : "กดเริ่ม แล้วนั่งเข้าท่าเตรียม"}
+            </span>
+            <div className="pose-chain-pill-actions">
+              <button
+                type="button"
+                className="pose-chain-pill-btn"
+                aria-expanded={guideExpanded}
+                onClick={() => setGuideExpanded(v => !v)}
+              >
+                <span>วิธีจัดท่า</span>
+                {guideExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="pose-chain-pill-btn"
+                aria-label="ซ่อนคำแนะนำ"
+                title="ซ่อนคำแนะนำ"
+                onClick={() => setGuideDismissed(true)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          {guideExpanded && (
+            <p className="pose-chain-pill-tips">
+              หันด้านข้างให้กล้อง ให้เห็นสะโพก เข่า และข้อเท้าข้างที่ฝึกชัดเจน แยกขาไม่ให้ซ้อนกัน ใช้แสงเพียงพอ และจัดชายกางเกงไม่ให้บังข้อเท้า (ระบบจะตรวจท่าและนับถอยหลังอัตโนมัติเมื่อกดเริ่ม)
+            </p>
+          )}
+        </aside>
+      )}
+      {camera && running && !summary && (!inspectRequired || chainConfirmed) && modelStatus === "ready" && ((preparationView && (!preparationView.ready || preparationView.countdownRemaining !== undefined)) || trackingUnreliable || tracking === "ไม่พบร่างกาย / tracking ขาดหาย") && <aside className="pose-tracking-card" data-ready={preparationView?.ready || false} role="alert" aria-live="polite" aria-label="คำแนะนำจัดตำแหน่งกล้อง"><Info size={20} aria-hidden="true" /><div><strong>{inspectRequired && chainConfirmed && trackingUnreliable ? (chainReason === "ankle-geometry" ? "ให้กล้องเห็นข้อเท้าข้างที่ฝึกชัดเจน" : "ตรวจจับข้างที่ฝึกไม่ชัด กรุณาจัดตำแหน่งใหม่") : (preparationView?.message && (!developer && preparationView.message.includes("°") ? "นั่งบนเก้าอี้ให้มั่นคง หลังตรง และไม่โยกลำตัว" : preparationView.message)) || (tracking === "จุดวัดไม่ชัดเจน กรุณาจัดกล้องใหม่" ? "จุดวัดไม่ชัดเจน" : "ไม่พบร่างกาย")}</strong>{developer && preparationView ? <p>เข่า {preparationView.knee === null ? "—" : `${Math.round(preparationView.knee)}°`} · ลำตัว {preparationView.torso === null ? "—" : `${Math.round(preparationView.torso)}°`}</p> : <p>ปรับตำแหน่งตัวหรือกล้องให้เห็นข้อต่อที่ใช้วัดครบ และไม่ถูกบัง</p>}{developer && !preparationView && landmarkTracking.length > 0 && <p className="pose-tracking-points">{landmarkTracking.map(label => `${label.name}: ${Math.round(label.confidence * 100)}% vis`).join(" · ")}</p>}</div></aside>}
+      <section className="pose-control-card" data-collapsed={panelCollapsed} aria-label="เมนูฝึก">
+      <div
+        className="pose-sheet-handle"
+        onPointerDown={event => { dragStartY.current = event.clientY; }}
+        onPointerUp={event => {
+          if (dragStartY.current === null) return;
+          const deltaY = event.clientY - dragStartY.current;
+          dragStartY.current = null;
+          if (deltaY > 36) setPanelCollapsed(true);
+          else if (deltaY < -36) setPanelCollapsed(false);
+        }}
+        onPointerCancel={() => { dragStartY.current = null; }}
+      >
+        <span className="pose-sheet-grip" aria-hidden="true" />
+        <button
+          type="button"
+          className="pose-sheet-toggle"
+          aria-expanded={!panelCollapsed}
+          aria-label={panelCollapsed ? "แสดงแผงควบคุม" : "ซ่อนแผงควบคุม"}
+          title={panelCollapsed ? "แสดงแผงควบคุม" : "ซ่อนแผงควบคุม (หรือปัดลง)"}
+          onClick={() => setPanelCollapsed(v => !v)}
+        >
+          {panelCollapsed ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+          <span>{panelCollapsed ? "แสดงแผง" : "ซ่อนแผง"}</span>
+        </button>
+      </div>
+      {panelCollapsed ? (
+        <div className="pose-mini-bar">
+          <div className="pose-mini-metrics">
+            {activeSide && <span className="pose-mini-side">ข้าง{activeSide === "left" ? "ซ้าย" : "ขวา"}</span>}
+            <span className="pose-mini-reps">{reps} / {assignment.targetReps} ครั้ง</span>
+            <span className="pose-mini-time">{seconds} วิ</span>
+          </div>
+          <div className="pose-mini-actions">
+            <button type="button" className="command primary" disabled={startDisabled} onClick={toggle}>
+              {running ? <Pause size={18} /> : <Play size={18} />}
+              <span>{running ? "หยุด" : "เริ่ม"}</span>
+            </button>
+            {!developer && hasSlot && !running && (
+              <button type="button" className="command" disabled={busy || !!summary} onClick={save}>
+                <Save size={18} />
+                <span>บันทึก</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
+      <div className="pose-card-tools"><button className="command pose-exit" disabled={busy || saveUncertain} onClick={() => discard(true)}><LogOut size={18} />ออก</button><span>{running ? (inspectRequired && !chainConfirmed ? "กำลังตรวจท่าเตรียม" : "กำลังฝึก") : paused ? "พักการฝึก" : "พร้อมเริ่ม"}</span><button className="icon-command" aria-label="รีเซ็ตเซต" title="รีเซ็ตเซต" disabled={busy || saveUncertain} onClick={() => discard(false)}><RotateCcw size={22} /></button></div>
       <div className="pose-session-metrics">
-      {side ? <div className="pose-side-control"><span>ข้างที่ฝึก</span><strong className="pose-side-value">{side === "left" ? "ซ้าย" : "ขวา"}</strong></div> : <div className="pose-side-control" role="group" aria-label="เลือกข้างก่อนเริ่มฝึก"><span>เลือกข้างก่อนเริ่มฝึก</span><div className="pose-side-buttons">{(["left", "right"] as const).map(value => <button key={value} type="button" disabled={running || paused || busy || saveUncertain} onClick={() => chooseSide(value)}>{value === "left" ? "ซ้าย" : "ขวา"}</button>)}</div></div>}
+      {canPickSide ? (
+        <div className="pose-side-control" role="group" aria-label="เลือกข้างที่ฝึก">
+          <span className="pose-side-hint">
+            {isBilateral ? `ฝึกทีละข้าง (ข้างละ ${perSideTarget} เซต) · แตะสลับข้างได้ก่อนเริ่ม` : "เลือกข้างก่อนเริ่มฝึก"}
+          </span>
+          <div className="pose-side-buttons">
+            {(["left", "right"] as const).map(value => {
+              const done = sideCounts[value];
+              const sideComplete = isBilateral && done >= perSideTarget;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={side === value}
+                  data-complete={sideComplete}
+                  disabled={running || paused || hasSlot || busy || saveUncertain || sideComplete}
+                  onClick={() => chooseSide(value)}
+                >
+                  <span className="side-btn-name">ข้าง{value === "left" ? "ซ้าย" : "ขวา"}</span>
+                  {isBilateral && (
+                    <span className="side-btn-progress">
+                      {sideComplete ? "ครบแล้ว ✓" : `${done}/${perSideTarget} เซต`}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="pose-side-control"><span>ข้างที่ฝึก</span><strong className="pose-side-value">{side === "left" ? "ข้างซ้าย" : "ข้างขวา"}</strong></div>
+      )}
       <section className="camera-summary"><div><strong>{reps} / {assignment.targetReps}</strong><p>ครั้งในเซตนี้</p></div><div><strong>{correctReps}</strong><p>ครั้งที่ทำถูก{developer ? " (ทดสอบ)" : ""}</p></div></section>
-      </div><div className="pose-secondary-scroll"><div className="pose-session-status">{!developer && <p>เวลาฝึก {seconds} วินาที</p>}{developer && <p>มุมปัจจุบัน: {currentAngle === null ? "—" : `${currentAngle.toFixed(1)}°`}{definition && <> · เป้าหมาย {definition.correctPeak.min}–{definition.correctPeak.max}°</>} · {seconds} วินาที</p>}<p role="status">{opening ? "กำลังเปิดกล้อง" : modelStatus === "loading" ? "กำลังเตรียมระบบตรวจท่า" : modelStatus === "error" ? "การตรวจท่าไม่พร้อมใช้งาน" : `${modelStatus === "ready" ? "กล้องพร้อม · " : ""}${tracking}`}</p>{!approvalAvailable && <p className="notice">เกณฑ์ท่านี้ยังไม่ยืนยัน เปิดกล้องได้ แต่ยังไม่นับหรือบันทึกผล</p>}{error && <p className="error-text" role="alert">{error}</p>}</div>
+      </div><div className="pose-secondary-scroll"><div className="pose-session-status">{!developer && <p>เวลาฝึก {seconds} วินาที</p>}{developer && <p>มุมปัจจุบัน: {currentAngle === null ? "—" : `${currentAngle.toFixed(1)}°`}{definition && <> · เป้าหมาย {definition.correctPeak.min}–{definition.correctPeak.max}°</>} · {seconds} วินาที</p>}<p role="status">{opening ? "กำลังเปิดกล้อง" : modelStatus === "loading" ? "กำลังเตรียมระบบตรวจท่า" : modelStatus === "error" ? "การตรวจท่าไม่พร้อมใช้งาน" : modelStatus === "ready" && !running ? "กล้องพร้อม · กด \"เริ่ม\" เมื่อพร้อมฝึก" : `${modelStatus === "ready" ? "กล้องพร้อม · " : ""}${tracking}`}</p>{sideNotice && <p className="pose-side-note" role="status">{sideNotice}</p>}{!approvalAvailable && <p className="notice">เกณฑ์ท่านี้ยังไม่ยืนยัน เปิดกล้องได้ แต่ยังไม่นับหรือบันทึกผล</p>}{error && <p className="error-text" role="alert">{error}</p>}</div>
       {developer && <section className="developer-controls"><label>โมเดลทดสอบ <select value={model} disabled={running || busy || opening} onChange={event => void changeModel(event.target.value as PoseModel)}><option value="full">Full (ค่าเริ่มต้น)</option><option value="heavy">Heavy</option></select></label><LogoutButton /><DisplaySettings /><p>Developer · ผลอยู่ในหน่วยความจำ ไม่บันทึกลงฐานข้อมูล</p><p>กล้อง: {opening ? "loading" : camera ? "ready" : error ? "error" : "ยังไม่เปิด"} · model: {modelStatus} · ข้าง: {side || "ไม่มีข้อมูล"}</p><div className="action-row"><button type="button" className="command" disabled={running || paused || camera} onClick={() => chooseSide(side === "left" ? "right" : "left")}>เปลี่ยนข้าง</button><button type="button" className="command" onClick={() => discard(false, true)}>รีเซ็ตผลทดสอบ</button>{(["skeleton", "ids", "angles"] as const).map(key => <label key={key}><input type="checkbox" defaultChecked={key !== "ids"} onChange={event => { developerOverlay.current[key] = event.target.checked; }} />{key === "skeleton" ? "Skeleton" : key === "ids" ? "landmark ID" : "เส้น/มุม"}</label>)}</div>{debugEnabled && <><p>โมเดล {model} · อัตราพบ pose {detectionRate === null ? "ไม่มีข้อมูล" : `${(detectionRate * 100).toFixed(1)}%`} · guard {chainReason} · FPS {developerView?.fps?.toFixed(1) ?? "ไม่มีข้อมูล"} · inference {developerView?.inferenceMs?.toFixed(2) ?? "ไม่มีข้อมูล"} ms · peak รอบปัจจุบัน {developerView?.peak?.toFixed(2) ?? "ไม่มีข้อมูล"} · feedback engine: {developerView?.feedback ?? "ไม่มีข้อมูล"}</p><p>พิกัด raw image normalized: x/y 0–1, z ความลึกสัมพัทธ์; มุม image-2d ใช้ x×videoWidth, y×videoHeight, ไม่ใช้ z · เข่า hip–knee–ankle · ลำตัว shoulder–hip–knee</p><div className="table-scroll"><table><thead><tr><th>ID</th><th>x</th><th>y</th><th>z</th><th>visibility</th></tr></thead><tbody>{developerView?.points.map(({id,point}) => <tr key={id}><td>{id}</td>{[point?.x,point?.y,point?.z,point?.visibility].map((value,index)=><td key={index}>{value?.toFixed(4) ?? "ไม่มีข้อมูล"}</td>)}</tr>)}</tbody></table></div></>}</section>}
       {developer && <><button type="button" className="command" aria-expanded={debugEnabled} aria-controls="pose-test-debug" onClick={() => setDebugEnabled(value => !value)}>Debug ท่าทดสอบ</button>{debugEnabled && <section id="pose-test-debug" aria-label="Debug ท่าทดสอบ">
         {!camera || !definition ? <p>เปิดกล้องและเลือกข้างเพื่อดูข้อมูลสด</p> : <>
@@ -503,14 +658,16 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       </section>}</>}
       {paused && <section className="pause-panel" aria-label="พักการฝึก"><h2>พักการฝึก</h2><DisplaySettings /></section>}</div>
       <div className="pose-primary-actions">
-        <button className="command primary" disabled={busy || saveUncertain || !!summary || (!running && (!approvalAvailable || (!simulation && (modelStatus !== "ready" || !camera)) || !side))} onClick={toggle}>{running ? <Pause size={22} /> : <Play size={22} />}{running ? "หยุด" : "เริ่ม"}</button>
+        <button className="command primary" disabled={startDisabled} onClick={toggle}>{running ? <Pause size={22} /> : <Play size={22} />}{running ? "หยุด" : "เริ่ม"}</button>
         {!developer && <button className="command primary" disabled={busy || !hasSlot || !!summary} onClick={save}><Save size={22} />{busy ? "กำลังดำเนินการ" : saveUncertain ? "ลองบันทึกอีกครั้ง" : "บันทึกเซต"}</button>}
       </div>
       {developer && demo && !cameraTest && <fieldset className="action-row demo-source" disabled={running || paused || hasSlot || busy || simulating || !!summary}><legend>แหล่งข้อมูล Demo</legend><label><input type="radio" name="demo-source" checked={!simulation} onChange={() => { setSimulation(false); simulated.current = false; }} />กล้องทดลอง</label><label><input type="radio" name="demo-source" checked={simulation} onChange={() => { setSimulation(true); simulated.current = true; }} />รอบจำลอง (ไม่ใช่ AI)</label></fieldset>}
         {developer && demo && !cameraTest && simulation && <button className="command" disabled={!running || busy || simulating} onClick={simulate}><Play size={18} />{simulating ? "กำลังจำลองรอบ" : "รอบจำลอง"}</button>}
+      </>
+      )}
       </section>
     <dialog ref={confirmation} className="app-dialog" aria-labelledby="pose-discard-title" onCancel={() => setPendingDiscard(null)}><h2 id="pose-discard-title">{pendingDiscard === "exit" ? "ออกโดยไม่บันทึกเซต?" : "รีเซ็ตเซตนี้?"}</h2><p>ผลเซตที่ยังไม่บันทึกจะถูกทิ้ง ผลเซตที่บันทึกแล้วคงเดิม</p><div className="action-row"><button autoFocus className="command" onClick={() => setPendingDiscard(null)}>ยกเลิก</button><button className="command primary" onClick={() => { const exit = pendingDiscard === "exit"; setPendingDiscard(null); discard(exit, true); }}>ยืนยัน</button></div></dialog>
-    <dialog ref={details} className="app-dialog pose-details-dialog" aria-labelledby="pose-details-title"><h2 id="pose-details-title">{assignment.exercise.name}</h2>{assignment.exercise.code === "demo-knee-extension" ? <div className="exercise-guide-page"><KneeExerciseInstructions targetSets={assignment.targetSets} targetReps={assignment.targetReps} /></div> : <><p>{assignment.instructions}</p><p>{assignment.exercise.tutorial}</p></>}<button type="button" className="command" onClick={() => details.current?.close()}>ปิดรายละเอียด</button></dialog>
+    <dialog ref={details} className="app-dialog pose-details-dialog" aria-labelledby="pose-details-title"><h2 id="pose-details-title">{assignment.exercise.name}</h2>{kneePoseSupported ? <div className="exercise-guide-page"><KneeExerciseInstructions targetSets={assignment.targetSets} targetReps={assignment.targetReps} /></div> : <><p>{assignment.instructions}</p><p>{assignment.exercise.tutorial}</p></>}<button type="button" className="command" onClick={() => details.current?.close()}>ปิดรายละเอียด</button></dialog>
     <dialog ref={dialog} className={`app-dialog ${savedSetDialogClass}`} aria-labelledby="saved-set-title" onClose={() => { summaryOpen.current = false; }} onCancel={event => { event.preventDefault(); if (summary?.dayCompleted) { dialog.current?.close(); router.push("/patient"); } else if (summary?.exerciseCompleted) { dialog.current?.close(); router.push("/patient/exercises"); } else continueAfterSave(); }}><SavedSetSummary summary={summary} targetReps={assignment.targetReps} targetSets={assignment.targetSets} onContinue={continueAfterSave} onProgress={viewProgress} /></dialog>
   </div>;
 }
