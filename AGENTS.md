@@ -42,6 +42,7 @@ MoRe is a stroke rehabilitation platform for patients and doctors/therapists. Th
 - Track UI completion separately from API/DB completion.
 - Update `docs/checklist.md` to reflect real progress only after work is actually done.
 - If documents conflict, collect the decision points and ask for a decision before building that part.
+- Problem tracking: when the user references a bug number (e.g., `bug 01`, `BUG-02`), inspect `docs/bug-log/bugs.md` and the matching problem screenshot in `docs/bug-log/images/` (e.g., `bug-01.*` or `01.*`). Log new issues with status (`🔴 Open` / `🟡 In Progress` / `🟢 Fixed` / `✅ Verified`) and the problem screenshot only (no "after/fixed" screenshot required); never commit screenshots containing real national IDs or passwords.
 
 ## Implementation Notes
 

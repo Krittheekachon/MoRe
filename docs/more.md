@@ -248,3 +248,7 @@ See [daily-routine.md](daily-routine.md) for actual-repetition completion, per-s
 # Patient–doctor data integration (2026-10-12)
 
 Approved independent PrimaryDoctor directory and patient FK supersede patient-entered primary-doctor free text. Registration/user IDs, training persistence and Bangkok daily snapshots are reused; legacy name data is preserved read-only. Additive doctor-role APIs and patient profile fields are ready for teammate UI integration, not a claim that unpublished doctor screens have been connected. See [patient-doctor-integration.md](patient-doctor-integration.md).
+
+# Single Criteria Path for `seated-leg-raise` (2026-12-06)
+
+By user decision, `seated-leg-raise` uses a single active camera criteria path (`src/lib/pose/exercises/seated-leg-raise.ts` + `resolveExerciseCriteria` in `src/lib/pose/approved-criteria.ts`) seeded directly by `prisma/seed.mjs` (idempotent upsert of `exercise_angle_metrics` and `exercise_checkpoints`). Removed the separate pilot seed script, `MORE_PILOT_CAMERA_CRITERIA` env flag, and UI pilot disclaimers; thresholds are updated directly in code and `prisma/seed.mjs` whenever clinical requirements change per doctor's orders. No DBML/schema changes.
