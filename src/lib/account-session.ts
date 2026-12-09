@@ -48,7 +48,7 @@ export async function readOwnProfile(id: number): Promise<PatientProfile | null>
 
 export async function requirePatient(allowPasswordChange = false) {
   const user = await currentAccount();
-  if (!user) redirect("/");
+  if (!user) redirect("/login");
   if (user.role !== "patient") notFound();
   if (user.password_change_required) {
     if (!allowPasswordChange) redirect("/patient/change-password");

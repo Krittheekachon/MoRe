@@ -1,0 +1,6 @@
+.page { padding-top: max(80px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.form { display: grid; gap: 18px; }
+.form :global(.form-field) + :global(.form-field) { margin-top: 0; }
+.form :global(.auth-button) { min-height: 48px; margin-top: 6px; }
+.form :global(.input-shell) { min-height: 48px; }
+@media (max-width: 599px) { .page { justify-content: flex-start; } }

@@ -14,7 +14,7 @@ test("Chrome iOS Autofill IDs present before hydration do not warn or break vali
     await route.continue();
   });
   try {
-    await page.goto("/", { waitUntil: "commit" });
+    await page.goto("/login", { waitUntil: "commit" });
     await page.locator(".login-form input").last().waitFor({ state: "attached" });
     await page.evaluate(() => {
       document.querySelectorAll(".login-form, .login-form input").forEach((element, index) => {
@@ -50,7 +50,7 @@ test("PC, phone and iPad can hydrate Login and Register concurrently without err
         });
         page.on("pageerror", (error) => errors.push(error.message));
         for (let attempt = 0; attempt < 3; attempt++) {
-          await page.goto("/", { waitUntil: "networkidle" });
+          await page.goto("/login", { waitUntil: "networkidle" });
           const submit = page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true });
           if ("hasTouch" in scenario.options && scenario.options.hasTouch) await submit.tap();
           else await submit.click();

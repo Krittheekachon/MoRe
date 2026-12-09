@@ -13,7 +13,7 @@ const {readDailyTraining}=await j.import(path.resolve("src/lib/training-service.
 const {createRecordingService}=await j.import(path.resolve("src/lib/recording-service.ts"));
 const {RepetitionCycle}=await j.import(path.resolve("src/lib/pose/cycle.ts"));
 const origin=process.env.MORE_TEST_ORIGIN||"https://localhost:3000";
-const users=[],patients=[];let exercise,checks=0;
+ const users=[],patients=[],patientNationalIds=[];let exercise,checks=0;
 const check=(v,label)=>{assert.ok(v,label);checks++;};
 const cookie=response=>response.headers.getSetCookie().map(v=>v.split(";")[0]).join("; ");
 const request=(url,method="GET",body,session)=>fetch(origin+url,{method,headers:{Origin:origin,...(body?{"Content-Type":"application/json"}:{}),...(session?{Cookie:session}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -21,9 +21,15 @@ try{
  check(["localhost","127.0.0.1"].includes(new URL(origin).hostname)&&["localhost","127.0.0.1"].includes(new URL(process.env.DATABASE_URL).hostname),"local fixture only");
  const tag=randomUUID().slice(0,8),now=new Date(),start=new Date(now.getTime()-20000),password=randomUUID();
  const doctor=await prisma.user.create({data:{role:"doctor",login_name:`it-${tag}`,display_name:`MoRe Integration Test ${tag}`,password_hash:await security.hashPassword(password),created_at:now,updated_at:now}});users.push(doctor.id);
- const staffLogin=await request("/api/auth/doctor/login","POST",{loginName:doctor.login_name,password});check(staffLogin.ok,"existing doctor login");const staffCookie=cookie(staffLogin);
+ const staffLogin=await request("/api/auth/doctor/login","POST",{loginName:doctor.login_name,password});check(staffLogin.ok,"existing doctor login");let staffCookie=cookie(staffLogin);
+ check((await request("/api/auth/password","POST",{current:"wrong-current-password",new:"new-doctor-password",confirm:"new-doctor-password"},staffCookie)).status===401,"staff password change rejects wrong current password");
+ check((await request("/api/auth/password","POST",{current:password,new:"new-doctor-password",confirm:"different-doctor-password"},staffCookie)).status===400,"staff password change rejects mismatched confirmation");
+ const changed=await request("/api/auth/password","POST",{current:password,new:"new-doctor-password",confirm:"new-doctor-password"},staffCookie);check(changed.ok,"doctor changes own password");staffCookie=cookie(changed);
+ check((await request("/api/auth/doctor/login","POST",{loginName:doctor.login_name,password})).status===401,"old doctor password rejected after change");
+ const changedLogin=await request("/api/auth/doctor/login","POST",{loginName:doctor.login_name,password:"new-doctor-password"});check(changedLogin.ok,"new doctor password accepted");
  for(let i=0;i<2;i++){
   const nationalId=`0${String(BigInt(`0x${randomUUID().replaceAll("-","").slice(0,12)}`)%1000000000000n).padStart(12,"0")}`;
+  patientNationalIds.push(nationalId);
   const first=await request("/api/auth/register/start","POST",{nationalId,password,useInitial:false});check(first.ok,"registration start");
   const done=await request("/api/auth/register","POST",{full_name:`MoRe Integration Test ${tag} ${i}`,date_of_birth:"1980-01-01",sex:"male",stroke_type:"ischemic",stroke_diagnosed_on:"2020-01-01",other_conditions:""},cookie(first));
   // Locate only this invocation's identity, even if response fails after DB commit.
@@ -33,6 +39,8 @@ try{
   const login=await request("/api/auth/login","POST",{nationalId,password});check(login.ok,"patient login");
   patients[i]={id:profile.patient_id,cookie:cookie(login)};
  }
+ const patientChanged=await request("/api/auth/password","POST",{current:password,new:"new-patient-password",confirm:"new-patient-password"},patients[0].cookie);check(patientChanged.ok,"patient password change remains available");patients[0].cookie=cookie(patientChanged);
+ check((await request("/api/auth/login","POST",{nationalId:patientNationalIds[0],password:"new-patient-password"})).ok,"patient can log in with changed password");
  const list=await request(`/api/doctor/patients?q=${tag}&page=1&pageSize=1`,"GET",undefined,staffCookie);check(list.ok,"doctor list");const result=await list.json();
  check(result.total===2&&result.items.length===1&&result.totalPages===2,"search pagination newly registered patients");
  check(!/password_hash|national_id_|binding|session_secret/i.test(JSON.stringify(result)),"safe list DTO");
@@ -72,7 +80,7 @@ try{
    p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});p.on('pageerror',e=>errors.push(e.message));
    const check=(v,l)=>{if(!v)throw Error(l);checks++;};
    try{
-    const cookie=${JSON.stringify(patients[0].cookie)};const domain=new URL(${JSON.stringify(origin)}).hostname;
+    const cookie=${JSON.stringify(patients[0].cookie)};const staffCookie=${JSON.stringify(staffCookie)};const domain=new URL(${JSON.stringify(origin)}).hostname;
     await context.addCookies(cookie.split('; ').map(value=>({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),domain,path:'/',httpOnly:true,sameSite:'Lax'})));
     for(const [width,height]of [[390,844],[820,1180],[1180,820],[1440,1000]]){
      await p.setViewportSize({width,height});await p.goto(${JSON.stringify(origin)}+'/patient/profile');await p.waitForLoadState('networkidle');
@@ -82,6 +90,14 @@ try{
     }
     await p.getByRole('link',{name:'แก้ไขข้อมูลส่วนตัว',exact:true}).click();await p.waitForURL('**/patient/profile/edit');
     check(await p.locator('input[maxlength="150"]').count()===0,'no primary doctor edit input');check(!errors.some(e=>/hydration|hydrated|didn.t match/i.test(e)),'hydration');
+    await context.addCookies(staffCookie.split('; ').map(value=>({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),domain,path:'/',httpOnly:true,sameSite:'Lax'})));
+    for(const [width,height]of [[390,844],[820,1180],[1440,1000]]){
+     await p.setViewportSize({width,height});await p.goto(${JSON.stringify(origin)}+'/doctor/change-password');await p.waitForLoadState('networkidle');
+     check(await p.locator('input[type="password"]').count()===3,'doctor password fields');check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'doctor password no overflow');
+     if(width<=1023){await p.locator('.mobile-menu').click();check(await p.locator('.mobile-nav-link[href="/doctor/change-password"]').count()===1,'password link in mobile menu');}
+     else check(await p.locator('.topbar-nav-link[href="/doctor/change-password"]').count()===1,'password link in desktop navigation');
+    }
+    check(!errors.some(e=>/hydration|hydrated|didn.t match/i.test(e)),'doctor password hydration');
     return {checks,hydrationErrors:0,browser:'Chromium',physicalIPad:false};
    }finally{await context.close();}
   }`);

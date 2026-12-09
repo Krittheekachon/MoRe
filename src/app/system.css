@@ -4687,3 +4687,10 @@ html[data-theme="dark"] .doctor-session-angle-chart .line-max {
 }
 
 
+/* Personal editing shares registration fields while retaining the patient shell. */
+.profile-edit-fields { display: grid; gap: 20px; }
+.profile-edit-fields .form-field { display: grid; gap: 8px; min-width: 0; }
+.profile-edit-fields .input-shell { display: flex; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-surface); }
+.system-app .profile-edit-fields .input-shell input { width: 100%; min-width: 0; min-height: 48px; padding: 12px 14px; background: transparent; color: inherit; font: inherit; border: 0; border-radius: inherit; }
+.profile-edit-fields .input-shell:focus-within { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.profile-edit-fields input[readonly] { color: var(--ui-muted); }

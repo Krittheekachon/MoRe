@@ -11,6 +11,7 @@ import { AccountError } from "@/lib/account-validation";
 import { trainingId } from "@/lib/training-api";
 import { TrainingFailure } from "@/components/app/training-failure";
 import { calculateAge } from "@/lib/birth-date";
+import { DoctorPasswordForm } from "@/components/app/doctor-password-form";
 
 export const metadata = { title: "แพทย์และนักกายภาพ | MoRe" };
 export default async function DoctorPage({ params }: { params: Promise<{ segments?: string[] }> }) {
@@ -26,7 +27,8 @@ export default async function DoctorPage({ params }: { params: Promise<{ segment
   let session: Awaited<ReturnType<typeof readResults>>[number] | undefined;
   let failed = false;
   try {
-    if (!path) patients = await staffPatients(staff);
+    if (path === "change-password") { /* Password updates use the shared authenticated account route. */ }
+    else if (!path) patients = await staffPatients(staff);
     else if (path === "templates") { templates = await staffTemplates(staff); catalog = await staffCatalog(staff); }
     else if (segments[0] === "patients" && segments.length >= 2) {
       const id = trainingId(segments[1]); data = await staffPatientData(staff, id);
@@ -40,6 +42,7 @@ export default async function DoctorPage({ params }: { params: Promise<{ segment
     failed = true;
   }
   if (failed) content = <TrainingFailure message="โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่" title="ข้อมูลบุคลากร" back="/doctor" />;
+  else if (path === "change-password") content = <DoctorPasswordForm />;
   else if (!path) {
     const mappedPatients = patients.map(profile => {
       const totalSessions = profile.days.reduce(

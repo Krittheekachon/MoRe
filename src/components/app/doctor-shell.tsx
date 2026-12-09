@@ -1,7 +1,7 @@
 "use client";
 
 import { MoreLogo } from "@/components/ui/more-logo";
-import { CalendarDays, Home, UserRound, UsersRound, ClipboardList, Menu, X } from "lucide-react";
+import { CalendarDays, Home, UserRound, UsersRound, ClipboardList, Menu, X, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,6 +24,7 @@ export function DoctorShell({ children, doctor = false, demo = false }: { childr
     ? [
         { href: "/doctor", label: "ผู้ป่วย", icon: UsersRound },
         { href: "/doctor/templates", label: "แผนกลาง", icon: ClipboardList },
+        { href: "/doctor/change-password", label: "\u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u0e23\u0e2b\u0e31\u0e2a\u0e1c\u0e48\u0e32\u0e19", icon: KeyRound },
       ]
     : [
         { href: "/patient", label: "หน้าหลัก", icon: Home },

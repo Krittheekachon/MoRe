@@ -56,3 +56,10 @@ Chart dates remain chronological (oldest left, newest right) and scale between t
 Verified: PostgreSQL 44 checks, Chromium 119 checks including latest-day to previous-day detail navigation, 24 responsive/theme/font combinations and zero hydration warnings. TypeScript and targeted lint pass. Physical iPad not tested.
 
 Patient display naming (2026-10-13): `exerciseDisplayName` in `src/lib/exercise-display.ts` presents `demo-knee-extension` as “นั่งเหยียดขา - Seated Knee Extension” consistently in training, recent results and progress/history. Stored catalog name, code, criteria, results and doctor UI remain unchanged.
+
+## Graph grouping (2026-10-13)
+`PatientProgressDetail` in `src/components/app/patient-progress.tsx` has a graph-header grouping dropdown: daily totals or saved sets, with a Bangkok-date selector for sets within the existing range. Set points use actual saved set IDs and cumulative repetitions from the existing DTO; partial resumes remain one point for the same set. Side, logical set number and saved ID appear in point titles and the accessible values list. Daily totals retain oldest-left ordering. X names the training date or saved-set order; Y names repetitions and uses inclusive ticks every 5, rounding its ceiling up to a multiple of 5 (minimum 5). Existing total/correct/both metric and date-range filters remain. No API, schema, counting or recording changes.
+
+Verification: PostgreSQL 44 checks and Chromium 123 checks passed, including metric/grouping/day filters and 24 responsive/theme/font combinations; zero hydration warnings. TypeScript and targeted lint passed. Physical mobile/iPad browsers remain unverified.
+
+UI refinement: single points are centered with aligned labels and explicit values for both metrics; multiple points retain lines. Set view lists all recorded dates independently of daily range and labels each saved set in sequence. Filters now mean total/correct/compare (compare default), ranges only appear for daily view. Selected section anchors, compact spacing and extra mobile safe-area clearance added. No API/schema/recording changes; browser verification intentionally not run for this revision.

@@ -40,26 +40,63 @@ export function PatientProgressOverview({ data, initialDate, name }: { data: Pat
 export function PatientProgressDetail({ data, back }: { data: PatientProgress; back: string }) {
   const day = data.selected!; const [range, setRange] = useState(7);
   const [metric, setMetric] = useState<"count" | "correct" | "all">("all");
-  const chartLabels = { count: "จำนวนครั้งที่ทำได้", correct: "จำนวนครั้งที่ทำถูก", all: "ทั้งหมด" };
+  const [grouping, setGrouping] = useState<"day" | "set">("day");
+  const [selectedDate, setSelectedDate] = useState(day.date);
+  const [activeSection, setActiveSection] = useState<"chart" | "results">("chart");
+  const chartLabels = { count: "ทำทั้งหมด", correct: "ทำถูกต้อง", all: "เปรียบเทียบ" };
+  const filterLabels = { count: "ทั้งหมด", correct: "ถูกต้อง", all: "เปรียบเทียบ" };
   const visibleMetrics: ("count" | "correct")[] = metric === "all" ? ["count", "correct"] : [metric];
   const end = new Date(`${day.date}T00:00:00Z`).getTime(), start = end - (range - 1) * 86400000;
   const history = data.days.filter(d => d.code === day.code && new Date(`${d.date}T00:00:00Z`).getTime() >= start && d.date <= day.date);
   const recorded = history.filter(d => d.sets.length);
-  const series = [...new Set(recorded.map(d => d.date))].sort().map(date => ({ date, count: recorded.filter(d => d.date === date).reduce((n, d) => n + d.count, 0), correct: recorded.filter(d => d.date === date).reduce((n, d) => n + d.correct, 0) }));
-  const max = Math.max(1, ...series.flatMap(p => visibleMetrics.map(key => p[key])));
-  const firstDate = series.length ? new Date(`${series[0].date}T00:00:00Z`).getTime() : start;
-  const lastDate = series.length ? new Date(`${series[series.length - 1].date}T00:00:00Z`).getTime() : end;
-  const points = (key: "count" | "correct") => series.map(p => ({ ...p, value: p[key], x: 45 + ((new Date(`${p.date}T00:00:00Z`).getTime() - firstDate) / Math.max(1, lastDate - firstDate)) * 370, y: 210 - p[key] / max * 160 }));
-  return <div className={styles.page}><Link className={styles.back} href={back}><ArrowLeft size={20} />กลับหน้าภาพรวม</Link><PageHeading title="ความก้าวหน้า" subtitle={day.name} />
-    <nav className={styles.sectionNav} aria-label="ส่วนรายละเอียด"><a href="#progress-chart">กราฟ</a><a href="#progress-results">รายละเอียด</a></nav>
-    <section className={`panel ${styles.chart}`} id="progress-chart"><h2>จำนวนครั้งแต่ละวัน</h2><p>วันที่ตาม Asia/Bangkok · ผลรอบที่บันทึกแล้ว</p>
-      <div className={styles.ranges} role="group" aria-label="ข้อมูลในกราฟ">{(["count", "correct", "all"] as const).map(key => <button type="button" key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>{chartLabels[key]}</button>)}</div>
+  const dailySeries = [...new Set(recorded.map(d => d.date))].sort().map(date => ({ date, count: recorded.filter(d => d.date === date).reduce((n, d) => n + d.count, 0), correct: recorded.filter(d => d.date === date).reduce((n, d) => n + d.correct, 0) }));
+  const setDays = data.days.filter(d => d.code === day.code && d.sets.length);
+  const dates = [...new Set(setDays.map(d => d.date))].sort();
+  const activeDate = dates.includes(selectedDate) ? selectedDate : dates.at(-1) ?? day.date;
+  const setSeries = setDays.filter(d => d.date === activeDate).flatMap(d => d.sets.map((set, index) => {
+    const prior = d.sets.slice(0, index).filter(s => s.side === set.side && s.count >= s.target).length;
+    return { date: d.date, id: String(set.id), label: `เซต ${prior + 1} · ${sideLabel(set.side)} (#${set.id})`, count: set.count, correct: set.correct };
+  }));
+  const series = grouping === "day" ? dailySeries.map(p => ({ ...p, id: p.date, label: shortDate(p.date) })) : setSeries;
+  const max = Math.max(5, Math.ceil(Math.max(0, ...series.flatMap(p => visibleMetrics.map(key => p[key]))) / 5) * 5);
+  const ticks = Array.from({ length: max / 5 + 1 }, (_, i) => i * 5);
+  const firstDate = dailySeries.length ? new Date(`${dailySeries[0].date}T00:00:00Z`).getTime() : start;
+  const lastDate = dailySeries.length ? new Date(`${dailySeries[dailySeries.length - 1].date}T00:00:00Z`).getTime() : end;
+  const chartWidth = grouping === "set" ? Math.max(460, series.length * 70 + 90) : 460;
+  const right = chartWidth - 25;
+  const pointX = (p: (typeof series)[number], index: number) => series.length === 1 ? (60 + right) / 2 : 60 + (grouping === "set" ? index / Math.max(1, series.length - 1) : (new Date(`${p.date}T00:00:00Z`).getTime() - firstDate) / Math.max(1, lastDate - firstDate)) * (right - 60);
+  const points = (key: "count" | "correct") => series.map((p, index) => ({ ...p, value: p[key], x: pointX(p, index), y: 210 - p[key] / max * 160 }));
+  return <div className={`${styles.page} ${styles.detailPage}`}><Link className={styles.back} href={back}><ArrowLeft size={20} />กลับหน้าภาพรวม</Link><PageHeading title="ความก้าวหน้า" subtitle={day.name} />
+    <nav className={styles.sectionNav} aria-label="ส่วนรายละเอียด"><a href="#progress-chart" aria-current={activeSection === "chart" ? "location" : undefined} onClick={() => setActiveSection("chart")}>กราฟ</a><a href="#progress-results" aria-current={activeSection === "results" ? "location" : undefined} onClick={() => setActiveSection("results")}>รายละเอียด</a></nav>
+    <section className={`panel ${styles.chart}`} id="progress-chart">
+      <h2>{grouping === "day" ? "จำนวนครั้งรายวัน" : "จำนวนครั้งรายเซต"}</h2>
+      <div className={styles.chartFilters}>
+        <div className={styles.filters}><div><label htmlFor="progress-grouping">มุมมอง</label><select id="progress-grouping" value={grouping} onChange={e => setGrouping(e.target.value as "day" | "set")}><option value="day">รายวัน</option><option value="set">รายเซต</option></select></div>{grouping === "set" && <div><label htmlFor="progress-chart-date">วันที่ฝึก</label><select id="progress-chart-date" value={activeDate} onChange={e => setSelectedDate(e.target.value)} disabled={!dates.length}>{!dates.length && <option value={day.date}>ยังไม่มีวันที่บันทึก</option>}{dates.map(date => <option key={date} value={date}>{shortDate(date)}</option>)}</select></div>}</div>
+        {grouping === "day" && <div className={styles.ranges} role="group" aria-label="ช่วงเวลา">{[[7,"7 วัน"],[30,"1 เดือน"],[90,"3 เดือน"],[365,"1 ปี"]].map(([value,label]) => <button type="button" key={value} aria-pressed={range === value} onClick={() => setRange(Number(value))}>{label}</button>)}</div>}
+        <div className={styles.ranges} role="group" aria-label="ข้อมูลในกราฟ">{(["count", "correct", "all"] as const).map(key => <button type="button" key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>{filterLabels[key]}</button>)}</div>
+      </div>
+      <p className="muted">แสดงเฉพาะผลที่บันทึกแล้ว</p>
       <div className={styles.legend}>{visibleMetrics.map(key => <span key={key}><i className={key === "correct" ? styles.correctMarker : styles.countMarker} aria-hidden="true" />{chartLabels[key]}{key === "correct" && " (เส้นประ)"}</span>)}</div>
-      {!series.length ? <EmptyState title="ยังไม่มีผลที่บันทึกในช่วงนี้" /> : <><svg viewBox="0 0 460 260" role="img" aria-label={`กราฟ ${visibleMetrics.map(key => `${chartLabels[key]} ${series.map(p => `${p.date}: ${p[key]}`).join(", ")}`).join("; ")}`}><line x1="45" y1="45" x2="45" y2="210" /><line x1="45" y1="210" x2="420" y2="210" /><text x="5" y="52">{max}</text><text x="20" y="214">0</text>{visibleMetrics.map(key => <g key={key} data-metric={key} className={key === "correct" ? styles.correctSeries : styles.countSeries}><polyline points={points(key).map(p => `${p.x},${p.y}`).join(" ")} />{points(key).map(p => <circle key={p.date} cx={p.x} cy={p.y} r="4"><title>{chartLabels[key]} · {p.date}: {p.value} ครั้ง</title></circle>)}</g>)}<text x="45" y="245">{shortDate(series[0].date)}</text>{series.length > 1 && <text x="415" y="245" textAnchor="end">{shortDate(series[series.length - 1].date)}</text>}</svg><details><summary>ดูค่าตามวันที่</summary>{series.map(p => <p key={p.date}>{shortDate(p.date)} · {visibleMetrics.map(key => `${chartLabels[key]} ${p[key]} ครั้ง`).join(" · ")}</p>)}</details></>}
+      {!series.length ? <EmptyState title="ยังไม่มีข้อมูลการฝึกในช่วงนี้" /> : <>
+        {grouping === "day" && series.length === 1 && <p className={styles.singleDay}>มีข้อมูลการฝึก 1 วัน</p>}
+        <div className={styles.plotScroll} tabIndex={grouping === "set" && series.length > 5 ? 0 : undefined} aria-label="พื้นที่กราฟ">
+          <svg viewBox={`0 0 ${chartWidth} 290`} style={{ minWidth: grouping === "set" && series.length > 5 ? `${chartWidth}px` : undefined }} role="img" aria-label={`กราฟ ${visibleMetrics.map(key => `${chartLabels[key]} ${series.map(p => `${p.date}: ${p[key]}`).join(", ")}`).join("; ")}`}>
+            <text x="60" y="22">จำนวนครั้ง (ครั้ง)</text><line x1="60" y1="45" x2="60" y2="210" /><line x1="60" y1="210" x2={right} y2="210" />
+            {ticks.map(value => <g key={value} data-y-tick={value}><line x1="55" x2={right} y1={210 - value / max * 160} y2={210 - value / max * 160} className={styles.gridLine} /><text x="48" y={214 - value / max * 160} textAnchor="end">{value}</text></g>)}
+            {visibleMetrics.map(key => <g key={key} data-metric={key} className={key === "correct" ? styles.correctSeries : styles.countSeries}>
+              {series.length > 1 && <polyline points={points(key).map(p => `${p.x},${p.y}`).join(" ")} />}
+              {points(key).map(p => <circle key={p.id} cx={p.x} cy={p.y} r={key === "count" && metric === "all" ? 7 : 4}><title>{chartLabels[key]} · {grouping === "day" ? p.date : p.label}: {p.value} ครั้ง</title></circle>)}
+            </g>)}
+            {series.map((p, index) => (grouping === "set" || series.length === 1 || index === 0 || index === series.length - 1) && <text key={p.id} x={pointX(p, index)} y="240" textAnchor={series.length === 1 || grouping === "set" ? "middle" : index === 0 ? "start" : "end"}>{grouping === "day" ? shortDate(p.date) : `เซต ${index + 1}`}</text>)}
+            <text x={(60 + right) / 2} y="275" textAnchor="middle">{grouping === "day" ? "วันที่ฝึก" : "เซตที่บันทึก"}</text>
+          </svg>
+        </div>
+        {series.length === 1 && <div className={styles.pointValues}>{visibleMetrics.map(key => <span key={key}>{chartLabels[key]} <strong>{series[0][key]} ครั้ง</strong></span>)}</div>}
+        <details><summary>ดูค่าตาม{grouping === "day" ? "วันที่" : "เซต"}</summary>{series.map((p, index) => <p key={p.id}>{grouping === "day" ? p.label : `เซต ${index + 1} · ${p.label}`} · {visibleMetrics.map(key => `${chartLabels[key]} ${p[key]} ครั้ง`).join(" · ")}</p>)}</details>
+      </>}
 
-      <div className={styles.ranges} role="group" aria-label="ช่วงเวลา">{[[7,"7 วัน"],[30,"1 เดือน"],[90,"3 เดือน"],[365,"1 ปี"]].map(([value,label]) => <button type="button" key={value} aria-pressed={range === value} onClick={() => setRange(Number(value))}>{label}</button>)}</div>
     </section>
-    <div className={styles.metrics}><div><span>แนวโน้ม</span><strong className={styles.noTrend}>ยังไม่มีข้อมูลแนวโน้ม</strong><small>ยังไม่มีสูตรเปอร์เซ็นต์แนวโน้มที่กำหนด</small></div><div><span>วันที่ฝึกล่าสุดในช่วงนี้</span><strong>{series.length ? shortDate(series[series.length - 1].date) : "—"}</strong></div></div>
+    <div className={styles.metrics}><div><span>แนวโน้ม</span><strong className={styles.noTrend}>ยังไม่มีข้อมูลแนวโน้ม</strong><small>ยังไม่มีสูตรเปอร์เซ็นต์แนวโน้มที่กำหนด</small></div><div><span>วันที่ฝึกล่าสุดในช่วงนี้</span><strong>{dailySeries.length ? shortDate(dailySeries[dailySeries.length - 1].date) : "—"}</strong></div></div>
     <section id="progress-results"><h2>ผลการฝึกวันที่ {shortDate(day.date)}</h2><div className={`panel ${styles.result}`}><div className={styles.row}><h3>{shortDate(day.date)}</h3><span className={styles.badge}>{status(day)}</span></div><Metrics day={day} />
       {!day.angles.length ? <p>ค่าเฉลี่ยมุมสูงสุดต่อรอบ: — · ยังไม่มีข้อมูลมุมที่บันทึก</p> : day.angles.map(a => <p key={a.key}>ค่าเฉลี่ยมุมสูงสุดต่อรอบ · {a.label}: <strong>{a.average?.toFixed(1) ?? "—"}{a.average !== null && "°"}</strong> · มุมสูงสุด {a.max?.toFixed(1) ?? "—"}{a.max !== null && "°"}</p>)}
       {!day.sets.length ? <EmptyState title="ยังไม่มีเซตที่บันทึก" /> : day.sets.map((s, index) => {

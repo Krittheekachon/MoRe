@@ -29,7 +29,7 @@ test("doctor settings modal does not show audio settings", async ({ page }) => {
 
 test("patient settings modal still shows audio settings", async ({ page }) => {
   // 1. Check patient login page
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByRole("button", { name: "การแสดงผล" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.locator("text=เสียงระหว่างฝึก")).toBeVisible();

@@ -15,6 +15,7 @@
     "camera:test:https": "node scripts/start-camera-test.mjs --https"
   },
   "dependencies": {
+    "@fontsource/anuphan": "^5.3.1",
     "@fontsource/ibm-plex-sans-thai": "^5.3.0",
     "@fontsource/noto-sans-thai": "^5.3.0",
     "@mediapipe/tasks-vision": "1.0.1",

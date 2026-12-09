@@ -1,0 +1,27 @@
+.page { width: 100%; max-width: 960px; margin-inline: auto; display: grid; gap: 20px; min-width: 0; }
+.page > :global(.page-heading) { margin-bottom: 0; }
+.card { --profile-control-height: max(48px, 3.25rem); width: 100%; margin: 0; display: grid; gap: 20px; padding: clamp(18px, 3vw, 28px); min-width: 0; box-sizing: border-box; container-type: inline-size; border: 1px solid var(--line); border-radius: 14px; background: var(--ui-surface); color: var(--foreground); }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.fullWidth { grid-column: 1 / -1; }
+.fields > div, .card :global(.form-field) { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.card :global(.form-field) > label { font-weight: 600; }
+.card :global(.input-shell) { height: var(--profile-control-height); width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; display: flex; border: 1px solid var(--line); border-radius: 8px; }
+.card :global(.input-shell) input { height: 100%; min-height: 0; padding: 10px 14px; font: inherit; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; flex: 1 1 0%; border: 0; background: transparent; color: var(--foreground); }
+.card :global(.input-shell):focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.age { margin: 0; color: var(--muted); line-height: 1.6; }
+.selectWrap { position: relative; min-width: 0; }
+.selectWrap select { height: var(--profile-control-height); min-height: var(--profile-control-height); padding-block: 10px; font: inherit; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; appearance: none; padding-right: 44px; color: var(--foreground); background: var(--ui-surface); }
+.selectWrap svg { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--foreground); pointer-events: none; }
+.card h2 { margin: 0; font-size: 1.125rem; }
+.card > p { margin: 0; line-height: 1.6; }
+.card :global(.profile-fields) { gap: 20px; }
+.card :global(.action-row) { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.card :global(.action-row) :global(.command) { width: 100%; min-width: 0; min-height: 48px; justify-content: center; text-align: center; white-space: normal; }
+.card > :global(.notice), .card > :global(.error-text) { margin: 0; }
+@container (min-width: 36rem) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+:global(html[data-size="xl"]) .fields, :global(html[data-size="xl"]) .card :global(.profile-fields) { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 399px) { .card :global(.action-row) { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1023px) { .page { padding-bottom: calc(20px + env(safe-area-inset-bottom)); } }
+
+.card .fields input[type="date"] { height: calc(var(--profile-control-height) - 2px); min-height: 0; max-height: calc(var(--profile-control-height) - 2px); padding: 10px 14px; border: 0; box-sizing: border-box; appearance: none; }
+.card input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: start; }

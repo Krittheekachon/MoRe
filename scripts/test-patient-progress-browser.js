@@ -15,14 +15,28 @@ async(page)=>{
   await p.locator(`#progress-${fixture.dailyId}`).getByRole("link",{name:"ดูรายละเอียด"}).click();await p.waitForURL(`**/patient/progress/exercises/${fixture.dailyId}?**`);await p.waitForLoadState("networkidle");check(new URL(p.url()).pathname.endsWith(`/${fixture.dailyId}`),"detail route identity");
   check((await p.locator('#progress-results').innerText()).includes("162.0°"),"weighted peak average shown");
   check(await p.locator('#progress-chart svg').count()===1&&await p.locator('#progress-results').count()===1,"chart and results one page");
+  const historyData=(await(await context.request.get(`${origin}/api/patient/progress`)).json()).days;
   const graph=p.locator('#progress-chart');
   check(await graph.locator('g[data-metric]').count()===2,"all shows two series");
   check((await graph.locator('svg').getAttribute('aria-label')).includes('2026-10-12: 5')&&(await graph.locator('svg').getAttribute('aria-label')).includes('2026-10-12: 4'),"saved total and correct series");
   await graph.getByRole('button',{name:'จำนวนครั้งที่ทำถูก',exact:true}).click();check(await graph.locator('g[data-metric="correct"]').count()===1&&await graph.locator('g[data-metric="count"]').count()===0,"correct filter");
   await graph.getByRole('button',{name:'จำนวนครั้งที่ทำได้',exact:true}).click();check(await graph.locator('g[data-metric="count"]').count()===1&&await graph.locator('g[data-metric="correct"]').count()===0,"total filter");
   await graph.getByRole('button',{name:'ทั้งหมด',exact:true}).click();check(await graph.locator('g[data-metric]').count()===2,"restore both series");
-  check(Number(await graph.locator('g[data-metric="count"] circle').first().getAttribute('cx'))===45,"first recorded date starts left");
-  const historyData=(await(await context.request.get(`${origin}/api/patient/progress`)).json()).days;
+  check(Number(await graph.locator('g[data-metric="count"] circle').first().getAttribute('cx'))===60,"first recorded date starts left");
+  check((await graph.locator('svg').textContent()).includes('จำนวนครั้ง (ครั้ง)'), "Y axis label");
+  const ticks=await graph.locator('[data-y-tick]').evaluateAll(nodes=>nodes.map(n=>Number(n.getAttribute('data-y-tick'))));
+  check(ticks[0]===0&&ticks.length>=2&&ticks.every((n,i)=>i===0||n-ticks[i-1]===5), "Y ticks every five");
+  await graph.getByLabel('แสดงกราฟ',{exact:true}).selectOption('set');
+  await graph.getByLabel('วันที่ในกราฟ',{exact:true}).selectOption('2026-10-12');
+  check((await graph.locator('svg').textContent()).includes('เซตที่บันทึกเรียงตามลำดับ'), "set axis label");
+  const selectedDay=historyData.find(d=>d.id===fixture.dailyId);
+  check(await graph.locator('g[data-metric="count"] circle').count()===selectedDay.sets.length, "one point per stored set");
+  if(historyData.some(d=>d.date==='2026-10-11'&&d.sets.length)) {
+    await graph.getByLabel('วันที่ในกราฟ',{exact:true}).selectOption('2026-10-11');
+    check((await graph.locator('svg').getAttribute('aria-label')).includes('2026-10-11'), "previous day set filter");
+  }
+  await graph.getByLabel('แสดงกราฟ',{exact:true}).selectOption('day');
+
   const latestHistoryDate=historyData.filter(d=>d.sets.length).map(d=>d.date).sort().at(-1);
   const older=historyData.find(d=>d.date<latestHistoryDate&&d.sets.length);
   check(await p.locator('#progress-history').getByRole('link',{name:'ดูรายละเอียด'}).count()>0,"history entries available");
