@@ -31,7 +31,7 @@ export function openPoseRuntime(video: HTMLVideoElement, onFrame: (frame: PoseFr
     try {
       const bitmap = await createImageBitmap(video);
       if (disposed) { bitmap.close(); return; }
-      inferenceTimer = setTimeout(fail, 15000);
+      inferenceTimer = setTimeout(fail, 20000);
       worker.postMessage({ type: "frame", bitmap, timestamp, at: Date.now() }, [bitmap]);
     } catch { busy = false; fail(); }
   }

@@ -139,13 +139,17 @@ export function DoctorPatientAssessmentHistoryView({ data }: { data: PatientData
 
   // Patient basic info
   const age = profile.date_of_birth ? calculateAge(profile.date_of_birth) : null;
-  const sexLabel = profile.sex
-    ? profile.sex.toLowerCase() === "male" || profile.sex === "ชาย"
+  const normalizedSex = profile.sex?.trim().toLowerCase() ?? "";
+  const sexLabel =
+    normalizedSex === "male" || profile.sex === "ชาย"
       ? "เพศชาย"
-      : profile.sex.toLowerCase() === "female" || profile.sex === "หญิง"
+      : normalizedSex === "female" || profile.sex === "หญิง"
       ? "เพศหญิง"
-      : profile.sex
-    : "-";
+      : normalizedSex === "other"
+      ? "อื่น ๆ"
+      : normalizedSex === "unspecified"
+      ? "ไม่ระบุเพศ"
+      : profile.sex || "-";
 
   // Group sessions by date into physical therapy rounds using real DB values only
   const rounds = useMemo(() => {

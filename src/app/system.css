@@ -1465,14 +1465,15 @@ html[data-theme="dark"] .doctor-app .patient-profile-card {
 }
 
 .doctor-app .profile-avatar {
+  flex: 0 0 84px;
   width: 84px;
   height: 84px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: #E5E7EB;
   color: #4B5563;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 html[data-theme="dark"] .doctor-app .profile-avatar {
@@ -1519,7 +1520,7 @@ html[data-theme="dark"] .doctor-app .profile-avatar {
   border-radius: 12px;
   padding: 18px 24px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: auto;
 }
@@ -1694,14 +1695,15 @@ html[data-theme="dark"] .doctor-app .patient-banner-card {
 }
 
 .doctor-app .patient-banner-avatar {
+  flex: 0 0 72px;
   width: 72px;
   height: 72px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: #E5E7EB;
   color: #4B5563;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 html[data-theme="dark"] .doctor-app .patient-banner-avatar {
@@ -2778,14 +2780,15 @@ html[data-theme="dark"] .doctor-app .session-exercise-detail-card {
 }
 
 .doctor-app .exercise-icon-avatar {
+  flex: 0 0 72px;
   width: 72px;
   height: 72px;
+  aspect-ratio: 1 / 1;
   border-radius: 16px;
   background: #E5E7EB;
   color: #4B5563;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 html[data-theme="dark"] .doctor-app .exercise-icon-avatar {

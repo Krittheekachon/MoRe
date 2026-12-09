@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ClipboardList, Save, User } from "lucide-react";
 import type { staffPatientData } from "@/lib/doctor-service";
 import { calculateAge } from "@/lib/birth-date";
+import { sexLabel as sexLabels, strokeLabel as strokeLabels } from "@/lib/demo-data";
 
 type PatientData = Awaited<ReturnType<typeof staffPatientData>>;
 
@@ -57,14 +58,11 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
   const startDate = sessionDates[0] || null;
   const latestDate = sessionDates[sessionDates.length - 1] || null;
 
-  // Sex label
-  const sexLabel = profile.sex
-    ? profile.sex.toLowerCase() === "male" || profile.sex === "ชาย"
-      ? "ชาย"
-      : profile.sex.toLowerCase() === "female" || profile.sex === "หญิง"
-      ? "หญิง"
-      : profile.sex
-    : "-";
+  // Sex & stroke classification labels (Thai, no raw English DB enums)
+  const normalizedSex = profile.sex?.trim().toLowerCase() ?? "";
+  const sexLabel = profile.sex ? sexLabels[normalizedSex] || profile.sex : "-";
+  const normalizedStroke = profile.stroke_type?.trim().toLowerCase() ?? "";
+  const strokeText = profile.stroke_type ? strokeLabels[normalizedStroke] || profile.stroke_type : "-";
 
   // Derived age
   const age = profile.date_of_birth ? calculateAge(profile.date_of_birth) : null;
@@ -178,20 +176,14 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
             </div>
             <div className="profile-user-info">
               <h2 className="profile-user-name">{profile.full_name}</h2>
-              <div className="profile-user-hn">{profile.hn || "-"}</div>
-              <p className="profile-user-sub">
-                อายุ: {ageText}
-              </p>
+              <div className="profile-user-hn">HN: {profile.hn || "-"}</div>
               <p className="profile-user-sub">
                 ว/ด/ป เกิด: {formatThaiDateFull(profile.date_of_birth)}
               </p>
             </div>
           </div>
 
-          <div
-            className="profile-stats-bar"
-            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}
-          >
+          <div className="profile-stats-bar">
             <div className="stat-col">
               <span className="stat-label">เพศ</span>
               <strong className="stat-val">{sexLabel}</strong>
@@ -212,7 +204,7 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
           <div className="profile-field-group">
             <h3 className="profile-field-label">ประเภทอาการหลอดเลือดสมอง (Stroke Classification)</h3>
             <div className="profile-pill-box">
-              {profile.stroke_type || "-"}
+              {strokeText}
             </div>
           </div>
 

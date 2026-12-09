@@ -11,6 +11,8 @@ Status legend: `🔴 Open` · `🟡 In Progress` · `🟢 Fixed` · `✅ Verifie
 | --- | --- | --- | --- | --- |
 | BUG-01 | 2026-12-06 | Phone · `/patient/exercises/seated-leg-raise/camera` | Camera overlays block view; Heavy model 404 blocks Start; unclear bilateral (`both`) side selection (`เซต ? / 12`) | 🟢 Fixed |
 | BUG-02 | 2026-12-06 | Phone Chrome · `/patient/exercises/seated-leg-raise/camera` | Posture audio/prompts nag before tapping `"เริ่ม"`; ~1s skeleton latency & frequent tracking loss on mobile CPU | 🟢 Fixed |
+| BUG-03 | 2026-12-09 | Desktop · `/doctor/patients/[id]` (`bug-02.png`) | Patient profile avatar rendered as an oval instead of a circle; raw English `unspecified` stroke label; duplicate age line & unlabeled HN | 🟢 Fixed |
+| BUG-04 | 2026-12-09 | Phone Chrome · `/patient/exercises/seated-leg-raise/camera` (`bug-03.jpeg`) | `"การตรวจท่าไม่พร้อมใช้งาน / โหลดหรือประมวลผลการตรวจท่าไม่ได้"` blocks `"เริ่ม"` after opening camera (GPU→CPU worker fallback failed with `ModuleFactory not set.` / GPU first-frame failure) | 🟢 Fixed |
 
 ---
 
@@ -43,3 +45,38 @@ Status legend: `🔴 Open` · `🟡 In Progress` · `🟢 Fixed` · `✅ Verifie
 - **Fix notes:**
   1. Kept `KneeAudio` paused and suppressed `.pose-chain-check` / `.pose-tracking-card` during idle preview until the user presses `"เริ่ม"`; simplified closed-camera prompt to `"กดปุ่ม เปิดกล้อง เพื่อเริ่ม"` (`knee-camera.tsx`).
   2. Per user-approved Option A, switched `defaultPoseModel` to `"full"` (`model-config.ts`; Heavy remains selectable in `/developer`), enabled `GPU` delegate with automatic `CPU` fallback in `worker.ts`, capped `getUserMedia` to `{ width: { ideal: 640 }, height: { ideal: 480 } }`, and lowered `runtime.ts` min frame interval from `100ms` to `50ms`. Verified with `tsc`, `eslint`, `next build`, 1,966 audio/pose/tracking/continuity checks, and 26 live Chromium Playwright checks.
+
+### BUG-03 — Oval patient avatar and profile UX/UI polish on Doctor Patient Profile (`bug-02.png`)
+- **Status:** 🟢 Fixed
+- **Date:** 2026-12-09
+- **Device / Page:** Desktop · `/doctor/patients/[id]`
+- **Problem:**
+  1. The patient profile avatar (`.doctor-app .profile-avatar`) rendered as a `64×84` vertical oval on desktop/tablet (and `84×64` horizontal oval on mobile) because patient `.profile-avatar` set `flex: 0 0 64px` and `.doctor-app .profile-avatar` overrode `width`/`height` to `84px` without resetting `flex-basis`.
+  2. `ประเภทอาการหลอดเลือดสมอง (Stroke Classification)` displayed raw English database enum values (e.g., `unspecified`) instead of Thai labels, and `sex` fell through to raw English for `unspecified`/`other`.
+  3. `อายุ` appeared duplicated (under HN and again inside `.profile-stats-bar`), and HN (`00001`) lacked an `HN:` prefix.
+- **Screenshot:**
+
+  ![BUG-03](images/bug-02.png)
+
+- **Fix notes:**
+  1. Set `flex: 0 0 84px; width: 84px; height: 84px; aspect-ratio: 1 / 1;` on `.doctor-app .profile-avatar` (and `flex: 0 0 72px; aspect-ratio: 1 / 1;` on `.doctor-app .patient-banner-avatar` & `.exercise-icon-avatar`), and aligned `.doctor-app .profile-stats-bar` CSS grid to 3 columns (`src/app/system.css`).
+  2. Mapped `stroke_type` and `sex` to canonical Thai labels (`strokeLabel` / `sexLabel`) in `doctor-patient-profile.tsx` and `doctor-patient-assessments.tsx`.
+  3. Prefixed `HN:` and removed the duplicate `อายุ:` line from `.profile-user-info` (`doctor-patient-profile.tsx`). Verified with `npx next typegen`, `npx tsc --noEmit`, `npm run lint` (0 errors), `npm run build` (29/29 routes), and Chromium Playwright geometry checks (`84×84` and `72×72`, zero horizontal overflow across `1440px`, `820px`, and `390px`).
+
+### BUG-04 — Pose worker fails on mobile Chrome and disables `"เริ่ม"` (`bug-03.jpeg`)
+- **Status:** 🟢 Fixed
+- **Date:** 2026-12-09
+- **Device / Page:** Phone Chrome · `/patient/exercises/seated-leg-raise/camera`
+- **Problem:**
+  1. After opening the camera on phone Chrome, pose initialization or first-frame GPU inference failed and displayed `"การตรวจท่าไม่พร้อมใช้งาน / โหลดหรือประมวลผลการตรวจท่าไม่ได้ กรุณาปิดกล้องแล้วลองใหม่"`, keeping `"เริ่ม"` disabled.
+  2. Root causes in `src/lib/pose/worker.ts`:
+     - `FilesetResolver.forVisionTasks(basePath)` defaulted to `useModule = false` inside `{ type: "module" }` workers, and when `GPU` failed and fell back to `CPU`, ES module `import(wasmLoaderPath)` cached the identical URL as a no-op after MediaPipe cleared `self.ModuleFactory = undefined`, throwing `Error: ModuleFactory not set.`.
+     - If `GPU` delegate succeeded during `init` on a worker `OffscreenCanvas` and then threw on the first `detectForVideo(bitmap, timestamp)` frame, `worker.ts` immediately posted `"error"` instead of falling back to `CPU`.
+- **Screenshot:**
+
+  ![BUG-04](images/bug-03.jpeg)
+
+- **Fix notes:**
+  1. Updated `src/lib/pose/worker.ts` to detect ES module vs classic worker (`isModuleWorker()`) and pass `useModule` to `FilesetResolver.forVisionTasks`, cache-bust `wasmLoaderPath` per attempt (`?attempt=N`) so fallback always re-sets `globalThis.ModuleFactory`, fetch the `.task` model once into a reusable `Uint8Array` (`modelAssetBuffer`), run a `16×16` `ImageBitmap` GPU smoke test during `init` (closing `gpuTask` on failure), add runtime `GPU → CPU` fallback inside `"frame"` if GPU ever throws on a live frame, and enforce strictly monotonic integer timestamps.
+  2. Increased `inferenceTimer` in `src/lib/pose/runtime.ts` from `15000ms` to `20000ms` to accommodate mid-stream fallback on slower mobile CPUs.
+  3. Verified with `npx next typegen`, `npx tsc --noEmit`, `npm run lint` (0 errors), `npm run build` (29/29 routes), 1,966 pose/audio unit checks, and a Chromium ES module worker test verifying forced `GPU → CPU` fallback and 3-frame `ImageBitmap` inference (`14–16 ms/frame`). Physical phone Chrome retest remains with the user.
