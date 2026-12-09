@@ -121,7 +121,7 @@ export function PatientRegister() {
   return (
     <main className="login-page register-page">
       <section className="login-content register-content" aria-labelledby="register-heading">
-        <Link className="back-link text-back-link" href="/" aria-label="กลับไปหน้าเข้าสู่ระบบ" title="กลับไปหน้าเข้าสู่ระบบ">
+        <Link className="back-link text-back-link" href="/login" aria-label="กลับไปหน้าเข้าสู่ระบบ" title="กลับไปหน้าเข้าสู่ระบบ">
           <ArrowLeft size={18} aria-hidden="true" />
           <span>กลับไปหน้าเข้าสู่ระบบ</span>
         </Link>

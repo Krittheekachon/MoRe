@@ -15,7 +15,7 @@ npm run demo
 
 `demo:setup` เปิด PostgreSQL ด้วย `docker compose up -d db` ใช้ migration ที่มีผ่าน `migrate deploy` สร้าง Prisma Client รัน catalog seed เดิม ตามด้วย Demo seed และเตรียม MediaPipe assets ทุกคำสั่ง Prisma ระบุ `--config prisma7.config.ts` ไม่มี reset/drop/ลบ volume พอร์ต DB ในเครื่องปัจจุบัน 5434 ต้องตรงกับ DATABASE_URL และ POSTGRES_PORT
 
-เว็บ: `http://localhost:3001` / บุคลากร: `http://localhost:3001/doctor/login` เปลี่ยนพอร์ตด้วย DEMO_PORT และปรับ AUTH_ORIGIN หากกำหนดไว้ เซิร์ฟเวอร์ Demo ใช้ `.next-demo` ไม่ชน dev server เดิมที่ 3000
+เว็บ: `http://localhost:3001` (หน้าเลือกประเภทผู้ใช้) — คนไข้ `http://localhost:3001/login` / บุคลากร: `http://localhost:3001/doctor/login` เปลี่ยนพอร์ตด้วย DEMO_PORT และปรับ AUTH_ORIGIN หากกำหนดไว้ เซิร์ฟเวอร์ Demo ใช้ `.next-demo` ไม่ชน dev server เดิมที่ 3000
 
 หยุดเว็บด้วย Ctrl+C และหยุด DB ด้วย `docker compose stop db` ข้อมูลยังอยู่ เปิดใหม่ด้วยคำสั่งข้างต้น ห้ามใช้ `down -v` เพื่อนต้องสร้าง DB/keys/บัญชี Demo แยกบนเครื่องตัวเอง ไม่ส่ง credential files ขึ้น Git
 

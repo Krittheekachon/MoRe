@@ -72,7 +72,7 @@ html[data-theme="dark"] {
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: "IBM Plex Sans Thai", "Noto Sans Thai", Arial, sans-serif;
+  --font-sans: "Anuphan", "IBM Plex Sans Thai", "Noto Sans Thai", Arial, sans-serif;
   --font-mono: monospace;
 }
 
@@ -81,4 +81,12 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
+}
+
+/* Form controls follow the active typeface instead of the browser default. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }

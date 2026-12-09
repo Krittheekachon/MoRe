@@ -1,5 +1,7 @@
 # ระบบบัญชี MoRe
 
+Shared orthopedics staff account (2026-12-09): the local development database uses one real `doctor` account (`orthodoc`) for the team. Its password is stored only as the existing scrypt hash. Staff can change it from `/doctor/change-password`; changing the shared account affects every person using it. Do not add the password to checked-in files.
+
 คู่มือติดตั้งบนเครื่องเพื่อนและสร้างกุญแจใหม่อยู่ที่ [README.md](../README.md) ใช้ environment ของเครื่องตัวเอง ไม่แชร์ `.env` หรือไฟล์บัญชี Demo ข้ามฐานข้อมูล
 
 บัญชีหมอ Demo (2026-10-06): ผู้ใช้ขอเปลี่ยน username เป็น `doctor` และกำหนดรหัสเอง อัปเดตบัญชีเดิมโดยคง ID/role/แผน/manifest และเก็บ scrypt hash ในฐานข้อมูล; credentials ซิงก์ใน `.demo/accounts.json` เงื่อนไข Demo mode/isolation เดิมยังใช้ ผ่านหน้า Login บนเซิร์ฟเวอร์ Demo พอร์ต 3001.
@@ -92,3 +94,10 @@ Query อ่าน aggregate ยืนยัน 2 บัญชีสังเค
 - npm รายงาน 9 high vulnerabilities ใน dependency tree และ warning ของ Prisma streams-local กับ Node 20; ไม่ใช้ audit fix --force หรือเปลี่ยนแพ็กเกจเดิมนอกขอบเขต ต้องตรวจแยกก่อน production
 
 อ้างอิงการจัดการ session: [iron-session](https://github.com/vvo/iron-session/tree/v8.0.4) และค่า scrypt: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ใช้ N=131072, r=8, p=1 และ salt สุ่มต่อรหัส
+
+## Patient recovery — Demo v.1 only
+Login and patient Change Password now link to `/patient-forgot-password`. Submit national ID, its last four digits as initial password, new password (8–128 characters) and confirmation to `POST /api/auth/patient-recovery`.
+Server requires NODE_ENV=development, MORE_DEMO_MODE=1 and `isDemoPatient` membership in the existing .demo manifest. Production always returns 403; regular patient accounts are excluded. Start using `npm run demo` with the existing synthetic Demo setup. This last-four mechanism is a Demo convenience, not independent proof of account ownership.
+Uses existing Origin/JSON checks, throttles, national-ID HMAC lookup, scrypt hash, conditional password update and hash-bound session invalidation. Success clears this browser's session and asks the user to log in again. No schema/auth storage change and no doctor recovery page edits. No national ID/password logging. TypeScript and targeted lint passed; full successful Demo reset/browser flow remains unverified.
+
+Latest recovery decision (2026-10-14): patient recovery no longer requires MORE_DEMO_MODE or synthetic-manifest membership; all active patient accounts on development may use it. Plain npm run dev is sufficient. Production remains rejected server-side. Supersedes the Demo-only restriction above; last-four digits still are not independent proof of identity.

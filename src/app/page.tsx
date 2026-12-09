@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { PatientLogin } from "@/components/auth/patient-login";
-import "./login.css";
+import { RoleChooser } from "@/components/auth/role-chooser";
+import "./role-choice.css";
 
 export const metadata: Metadata = {
-  title: "เข้าสู่ระบบคนไข้ | MoRe",
+  title: "เลือกประเภทผู้ใช้งาน | MoRe",
+  description: "เลือกเข้าสู่ระบบในฐานะคนไข้ หรือบุคลากรทางการแพทย์",
 };
 
 export default function Home() {
-  return <PatientLogin />;
+  return <RoleChooser />;
 }

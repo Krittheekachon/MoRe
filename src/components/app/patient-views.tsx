@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { accountRequest } from "@/lib/account-client";
-import { dateInThailand } from "@/lib/birth-date";
-import { ArrowRight, ChevronRight, CalendarDays, Save, Video, UserRound, KeyRound } from "lucide-react";
+import { calculateAge, dateInThailand } from "@/lib/birth-date";
+import { ArrowRight, ChevronRight, ChevronDown, CalendarDays, Save, Video, UserRound, KeyRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { exercises, demoDate, dateLabel, ageOn, sexLabel, strokeLabel, type PatientProfile, type ExerciseId } from "@/lib/demo-data";
 import { useDemo } from "./demo-provider";
 import { PageHeading, EmptyState } from "./shell";
+import passwordStyles from "./change-password.module.css";
+import profileEditStyles from "./profile-edit.module.css";
+import { FormField } from "@/components/ui/form-field";
 import { DisplayMenu, DisplaySettings } from "./display-settings";
 
 export function ExerciseCards({ all = false, compact = false }: { all?: boolean; compact?: boolean }) {
@@ -127,39 +130,23 @@ export function ProfileEdit({ initialProfile }: { initialProfile: PatientProfile
   async function save(event: FormEvent) {
     event.preventDefault(); if (pending) return; setPending(true); setSaved(false); setError("");
     try {
-      const { full_name, date_of_birth, sex, phone, other_conditions } = profile;
-      await accountRequest("/api/patient/profile", { full_name, date_of_birth, sex, phone, other_conditions }, "PATCH");
+      const { full_name, date_of_birth, sex } = profile;
+      await accountRequest("/api/patient/profile", { full_name, date_of_birth, sex }, "PATCH");
       setSaved(true); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "กรุณาลองใหม่"); }
     finally { setPending(false); }
   }
+  const age = calculateAge(profile.date_of_birth);
   return (
-    <>
+    <div className={profileEditStyles.page}>
       <PageHeading title="แก้ไขข้อมูลส่วนตัว" back="/patient/profile" />
-      <form className="form-stack patient-form-card" onSubmit={save}>
-        <div className="form-fields-grid">
-          <label>
-            <span>ชื่อ - นามสกุล</span>
-            <input required maxLength={200} value={profile.full_name} onChange={e => setProfile({ ...profile, full_name: e.target.value })} />
-          </label>
-          <label>
-            <span>วันเกิด</span>
-            <input required type="date" max={dateInThailand()} value={profile.date_of_birth} onChange={e => setProfile({ ...profile, date_of_birth: e.target.value })} />
-          </label>
-          <label>
-            <span>เพศ</span>
-            <select value={profile.sex} onChange={e => setProfile({ ...profile, sex: e.target.value })}>
-              {Object.entries(sexLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>โทรศัพท์</span>
-            <input type="tel" maxLength={20} value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} />
-          </label>
-          <label className="field-full-width">
-            <span>โรคประจำตัวอื่น</span>
-            <textarea maxLength={10000} value={profile.other_conditions} onChange={e => setProfile({ ...profile, other_conditions: e.target.value })} />
-          </label>
+      <form className={profileEditStyles.card} onSubmit={save}>
+        <div className={profileEditStyles.fields}>
+          <div className={profileEditStyles.fullWidth}><FormField id="edit-full-name" label="ชื่อ - นามสกุล" autoComplete="name" placeholder="เช่น นายสมชาย ใจดี" required maxLength={200} value={profile.full_name} onChange={e => setProfile({ ...profile, full_name: e.target.value })} /></div>
+          <div><FormField id="edit-birth-date" label="วันเดือนปีเกิด" autoComplete="bday" required type="date" max={dateInThailand()} value={profile.date_of_birth} onChange={e => setProfile({ ...profile, date_of_birth: e.target.value })} /><p className={profileEditStyles.age}>อายุ {age === null ? "—" : age} ปี</p></div>
+          <div className="form-field"><label htmlFor="edit-sex">เพศ</label><div className={profileEditStyles.selectWrap}><select id="edit-sex" required value={profile.sex} onChange={e => setProfile({ ...profile, sex: e.target.value })}>
+            {Object.entries(sexLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select><ChevronDown size={20} aria-hidden="true" /></div></div>
         </div>
         {error && <p role="alert" className="error-text">{error}</p>}
         <div className="action-row">
@@ -171,7 +158,13 @@ export function ProfileEdit({ initialProfile }: { initialProfile: PatientProfile
         </div>
         {saved && <p className="notice" role="status">บันทึกข้อมูลเรียบร้อยแล้ว</p>}
       </form>
-    </>
+        <section className={profileEditStyles.card} aria-labelledby="edit-health-title"><h2 id="edit-health-title">ข้อมูลสุขภาพ</h2><p className="muted">ข้อมูลจากแพทย์ · ดูได้อย่างเดียว</p><dl className="profile-fields">
+          <div><dt>ประเภทโรค</dt><dd>{strokeLabel[profile.stroke_type] || "ไม่ระบุ"}</dd></div>
+          <div><dt>วันที่วินิจฉัย</dt><dd>{profile.stroke_diagnosed_on ? dateLabel(profile.stroke_diagnosed_on) : "ไม่ระบุ"}</dd></div>
+          <div className="profile-field-wide"><dt>โรคประจำตัวอื่น</dt><dd>{profile.other_conditions || "ไม่ระบุ"}</dd></div>
+        </dl></section>
+
+    </div>
   );
 }
 export function PasswordForm() {
@@ -188,14 +181,15 @@ export function PasswordForm() {
     finally { setPending(false); }
   }
   return (
-    <>
+    <div className={passwordStyles.page}>
       <PageHeading title="เปลี่ยนรหัสผ่าน" back="/patient/profile" />
-      <form className="form-stack patient-form-card" onSubmit={submit}>
-        <div className="form-fields-column">
-          <label>
+      <form className={`form-stack ${passwordStyles.card}`} onSubmit={submit}>
+        <div className={passwordStyles.fields}>
+          <div className={passwordStyles.currentField}><label>
             <span>รหัสผ่านปัจจุบัน</span>
             <input name="current" type="password" required maxLength={128} autoComplete="current-password" placeholder="กรอกรหัสผ่านปัจจุบัน" />
           </label>
+          <Link className={passwordStyles.forgot} href="/patient-forgot-password">ลืมรหัสผ่าน?</Link></div>
           <label>
             <span>รหัสผ่านใหม่</span>
             <input name="new" type="password" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="อย่างน้อย 8 ตัวอักษร" />
@@ -215,6 +209,6 @@ export function PasswordForm() {
         </div>
         {success && <p className="notice" role="status">เปลี่ยนรหัสผ่านเรียบร้อยแล้ว</p>}
       </form>
-    </>
+    </div>
   );
 }

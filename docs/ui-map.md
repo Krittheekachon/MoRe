@@ -1,5 +1,17 @@
 # UI Map
 
+Doctor shared-account password update (2026-12-09): staff open `/doctor/change-password` from desktop navigation or the mobile menu. The form requires the current password plus matching new-password entries (8–128 characters), explains that the account is shared, and keeps the authenticated session bound to the new hash. No recovery flow or schema change.
+
+System typeface (2026-12-09): Anuphan (self-hosted `@fontsource/anuphan`, Thai + Latin subsets, weights 400–700) is the app-wide face via `--font-sans`, imported once in the root layout; IBM Plex Sans Thai remains the fallback. Register, recovery, the patient/doctor shells, badges, controls and the MoRe wordmark all render Anuphan; form controls inherit instead of the browser default. No spacing or layout values changed.
+
+Role chooser (2026-12-09): `/` is now a single-question entry screen (“ยินดีต้อนรับ” + “กรุณาเลือกว่าคุณเป็นใคร”) with two large options — **คนไข้** → `/login`, **บุคลากรทางการแพทย์** → `/doctor/login` — one “ไม่แน่ใจ? สอบถามเจ้าหน้าที่” hint, a gear-only display-settings button and a small footer. Built for elderly use: 96–108px tap targets, 18–24px labels, 32–40px heading, high-contrast green primary vs outlined secondary, no secondary navigation or long copy. Patient login moved from `/` to `/login`; doctor login keeps `/doctor/login`; both log in with a single “กลับไปเลือกประเภทผู้ใช้” link instead of a cross-role link. Register/recovery back links and the unauthenticated patient redirect target `/login`.
+
+Login typeface trial (2026-12-09): the auth flow (`/`, `/login`, `/doctor/login`) uses Anuphan (self-hosted via `@fontsource/anuphan`, Thai + Latin subsets) for headings, copy, labels and controls; the MoRe wordmark keeps the IBM Plex brand font and register/recovery/app screens keep `--font-sans`. Same sizes, weights, spacing and composition as before the face swap.
+
+Role-specific login (2026-12-09): `/` (patient) and `/doctor/login` share a split auth shell at ≥980px (brand panel + single-task form) and stack the brand band above the form below that. Patient keeps the selected white/green baseline: deep-green panel, green primary, numbered facts about the daily plan, camera counting and saved results. Doctor mirrors the composition with the form on the left and a clinical navy panel on the right, blue accents and staff-specific facts (patient list, assessment history, plans). The two roles differ by panel side, copy, accent, role chip and a cross-role switch link; fields, validation, copy order and the shared theme/font dialog are unchanged. The display-settings trigger moved from a page-level toolbar into the form-panel header (still a gear-only labelled button). No new fields, flows or data; `/register` and the recovery pages keep the compact centred composition.
+
+Patient personal editing (2026-10-13): registration-style name, birth date, derived read-only age and sex fields; phone omitted from the edit form. Health information is read-only. PATCH /api/patient/profile accepts only full_name, date_of_birth and sex, preserving existing phone and health data. No schema or doctor UI change.
+
 Latest: primary-doctor section removed from patient profile and the corresponding row removed from existing doctor patient details. Login doctor accounts and remaining screen layout are unchanged.
 
 Patient progress (2026-10-12): user-provided three references map to `/patient/progress` (overview grouped by Module) and `/patient/progress/exercises/[dailyId]` (one scrollable chart + per-set detail page). Existing themes/navigation remain; unknown trend percentage uses an explicit empty state. See [patient-progress.md](patient-progress.md). Doctor history UI is unchanged.
@@ -313,3 +325,17 @@ Patient navigation maintenance and device verification: [patient-layout.md](pati
 Saved-set modal (2026-10-12): PoseCamera uses SavedSetSummary in the existing native dialog. Mobile bottom sheet / centered tablet-desktop card, theme-aware check, actual saved sets and completed engine rounds, Continue (existing discard/new-set flow), Progress (/patient/progress), Home (/patient). Incomplete saved sets are explicitly labeled incomplete; no counting/save/schema changes.
 
 Saved-set styles are owned by src/components/app/saved-set-summary.module.css and directly imported by SavedSetSummary/PoseCamera, not by system.css. Verify the real Next route styles after direct load and reload, not a manually styled preview.
+
+Personal edit card sizing: `src/components/app/profile-edit.module.css` is imported directly by ProfileEdit. Card fills the patient content width without the shared form-stack 680px or previous 640px limit. Responsive padding, separated read-only health section, equal-width actions (stacked below 400px) and single-column health fields for XL text; no data or persistence change.
+
+Patient edit presentation: personal form and read-only health are separate cards; full-row name, birth/sex columns from 700px (one column for XL text), computed age text under birth date, theme-colored custom select chevron and actions before health. Existing shell header/navigation retain full-width backgrounds; only page content is capped at 960px. Existing measured navbar clearance plus page safe-area spacing retained. No API/auth/schema changes. Browser checks not run for this revision by request.
+
+Birth/sex overlap follow-up: profile edit fields switch columns using actual card content width (36rem container query), not viewport width; input wrappers/date/select constrain min/max width and border-box sizing. This prevents native date intrinsic sizing from pushing into the sex column. Physical Safari/browser verification pending.
+
+Profile edit controls share `--profile-control-height` (max of 48px and 3.25rem) for name/date wrappers and sex select; border-box input height fills its wrapper. Font-relative sizing preserves the existing larger-text setting.
+
+Change Password (2026-10-14): direct-import `change-password.module.css` scopes a centered 600px wrapper to back/title/form, 20/28px card padding, 20/24px fields and 24px actions. Forgot-password link follows current password; mobile actions stack below 450px. Existing shell top padding and measured navbar clearance retained, additional page safe-area clearance; API/auth unchanged. Browser verification omitted by request.
+
+Patient recovery theme (2026-10-14): uses existing Login logo/heading/panel/form/button composition, DisplaySettings and theme tokens, with scoped field spacing and mobile top clearance. Recovery API/permissions unchanged. Browser verification not run.
+
+Profile date-size follow-up: scoped date input uses control height minus the wrapper border, explicit border-box/min/max height and native appearance reset. Outer date wrapper retains the same height as sex select. No date/age logic change; physical Safari verification pending.

@@ -8,7 +8,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-    await page.goto("/");
+    await page.goto("/login");
     await page.getByLabel("รหัสบัตรประชาชน", { exact: true }).fill("1234567890123");
     await page.getByRole("button", { name: "การแสดงผล", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "การแสดงผล", exact: true });
@@ -53,7 +53,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
           if (size === "xl" && ["/patient", "/register", "/register/personal"].includes(route)) await page.screenshot({ path: testInfo.outputPath(`${route.replaceAll("/", "_")}-${theme}.png`), fullPage: true, caret: "initial" });
           if (["/patient/exercises/seated-trunk/guide", "/patient/progress", "/patient/profile/edit", "/patient/change-password"].includes(route)) await expect(page.locator(".app-main .display-menu, .app-main .display-trigger")).toHaveCount(0);
         }
-        await page.goto("/");
+        await page.goto("/login");
         await page.getByLabel("รหัสบัตรประชาชน", { exact: true }).fill("1234567890123");
         await page.getByRole("button", { name: "การแสดงผล", exact: true }).click();
       }

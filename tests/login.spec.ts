@@ -16,7 +16,7 @@ test("empty login shows both field errors after a mobile touch", async ({ browse
   const context = await browser.newContext({ ...devices["Pixel 7"], baseURL });
   try {
     const page = await context.newPage();
-    await page.goto("/");
+    await page.goto("/login");
     await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).tap();
     await expect(page.getByText("กรุณากรอกรหัสบัตรประชาชน", { exact: true })).toBeVisible();
     await expect(page.getByText("กรุณากรอกรหัสผ่าน", { exact: true })).toBeVisible();
@@ -28,9 +28,9 @@ test("empty login shows both field errors after a mobile touch", async ({ browse
 for (const size of sizes) {
   test(`login fits ${size.name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(size);
-    const response = await page.goto("/");
+    const response = await page.goto("/login");
     expect(response?.status()).toBe(200);
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/login$/);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "MoRe" })).toBeVisible();
@@ -77,7 +77,7 @@ test("format validation and mock submit never authenticate or send credentials",
   page.on("request", (request) => {
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) mutations.push(request.method());
   });
-  await page.goto("/");
+  await page.goto("/login");
   const identity = page.getByLabel("รหัสบัตรประชาชน", { exact: true });
   const password = page.getByLabel("รหัสผ่าน", { exact: true });
   const submit = page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true });
@@ -109,12 +109,12 @@ test("format validation and mock submit never authenticate or send credentials",
   expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test("registration link opens the patient register page", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByRole("link", { name: "ลงทะเบียนผู้ป่วยใหม่", exact: true }).click();
   await expect(page).toHaveURL(/\/register$/);
   await expect(page.getByRole("heading", { name: "ลงทะเบียนผู้ป่วยใหม่", exact: true })).toBeVisible();
@@ -122,7 +122,7 @@ test("registration link opens the patient register page", async ({ page }) => {
 
 test("unimplemented actions show a closable notice rather than a missing page", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto("/");
+  await page.goto("/login");
   for (const name of ["ลืมรหัสผ่าน?", "ระบบฟื้นฟูผู้ป่วยทางการแพทย์"]) {
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -130,6 +130,6 @@ test("unimplemented actions show a closable notice rather than a missing page", 
     await page.getByRole("button", { name: "กลับไปหน้าเข้าสู่ระบบ", exact: true }).click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/login$/);
   }
 });
