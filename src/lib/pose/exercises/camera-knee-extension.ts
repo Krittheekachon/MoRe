@@ -57,7 +57,16 @@ export const legacyV6CameraKneeExtension: ExerciseDefinition = {
 };
 
 // User-adjusted mock peak range; keep previous versions for historical results.
-export const cameraKneeExtension: ExerciseDefinition = {
+export const legacyV7CameraKneeExtension: ExerciseDefinition = {
   ...legacyV6CameraKneeExtension, criteriaVersion: 7,
   correctPeak: { min: 155, max: 180 },
+};
+
+// User-approved torso range for new training; v6/v7 retain 80–115 degrees.
+export const cameraKneeExtension: ExerciseDefinition = {
+  ...legacyV7CameraKneeExtension, criteriaVersion: 8,
+  preparationBySide: {
+    left: { ...legacyV7CameraKneeExtension.preparationBySide!.left, torsoThigh: { min: 80, max: 130 } },
+    right: { ...legacyV7CameraKneeExtension.preparationBySide!.right, torsoThigh: { min: 80, max: 130 } },
+  },
 };

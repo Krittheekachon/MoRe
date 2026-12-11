@@ -1,5 +1,7 @@
 # Selected-leg tracking reliability — 2026-10-13
 
+Latest range decision (2026-12-11): mock v8 / seated-leg-raise v2 use torso–thigh 80–130° on both sides, explicitly approved by the user. Historical mock v6/v7 and seated-leg-raise v1 retain 80–115°. Knee ranges, tracking quality and immediate torso-failure interruption are unchanged. This is a configured range, not measured evidence of suitability for unsupported sitting. Synthetic readiness/versioning and local DB preservation checks passed; physical-camera validation remains pending. Earlier descriptions of 80–115° as current below are historical.
+
 Current model setting: the user subsequently changed `defaultPoseModel` to `heavy`. Provision `node scripts/setup-pose-assets.mjs --heavy` on every machine; model assets are ignored by Git. Full-default statements below describe the earlier implementation. Full/Heavy comparison scripts explicitly select Full before opening the camera, independent of the user-selected default.
 
 ## Current Start flow — supersedes manual confirmation below

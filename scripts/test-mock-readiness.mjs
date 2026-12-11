@@ -188,4 +188,21 @@ for (const side of ["left", "right"]) {
   check(counter.repetitions.length,1);check(engine.correct(counter.repetitions[0],current),peak>=155&&peak<=180);
  }
 }
+// New torso range is versioned; historical preparation stays strict at 115.
+for (const side of ["left", "right"]) {
+ for (const version of [6,7,8]) {
+  const c=criteria(side,version),max=version===8?130:115;
+  check(c.preparation.torsoThigh,{min:80,max});
+  for (const torso of [79,80.001,114,120,129.999,131]) {
+   const p=points(c,90);p[c.preparation.shoulder].x-=c.preparation.facingSign*.25*(600/800)*Math.tan((torso-90)*Math.PI/180);
+   const gate=new KneePreparation();let result;
+   for(const at of [100,200,300,400,500])result=gate.update(p,c,800,600,at,true,{phase:"preparing",completedReps:0});
+   check(result.ready,torso>=80&&torso<=max);
+  }
+ }
+ const {seatedLegRaise,legacyV1SeatedLegRaise}=await jiti.import(path.resolve("src/lib/pose/exercises/seated-leg-raise.ts"));
+ check(legacyV1SeatedLegRaise.criteriaVersion,1);check(legacyV1SeatedLegRaise.preparationBySide[side].torsoThigh,{min:80,max:115});
+ check(seatedLegRaise.criteriaVersion,2);check(seatedLegRaise.preparationBySide[side].torsoThigh,{min:80,max:130});
+ check(criteria(side).criteriaVersion,4);
+}
 console.log(JSON.stringify({readinessChecks:checks,physicalCameraTested:false}));

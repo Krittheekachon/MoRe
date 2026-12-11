@@ -1,5 +1,7 @@
 # จุดเชื่อมข้อมูลผู้ป่วย–แพทย์
 
+Internal notifications added 2026-12-11: see [notifications](notifications.md). Notification routes use existing `staffIdentity` for doctor/therapist/admin and preserve demo scope; existing patient integration routes remain doctor-only. Schema approval, first-observed-login limitation, migration and verification are recorded in that guide.
+
 คำสั่งล่าสุด: นำฟีเจอร์แพทย์ประจำตัวออกทั้งระบบ รวมชื่อเดิม directory และความสัมพันธ์กับผู้ป่วย บัญชี role doctor และงานแผน/ผลฝึกยังอยู่
 
 ## API ที่คงอยู่

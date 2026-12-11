@@ -2,6 +2,29 @@
 // ผู้ป่วยหนึ่งคนมีรายการฝึกหนึ่งชุดต่อวันตามเวลาไทย; รายงานนับเฉพาะเซตที่กดบันทึก
 // อิงหัวข้อ 1.3 ของรายงานฉบับ 1 ตุลาคม 2569; เก็บผลรายรอบ ไม่เก็บข้อมูลรายเฟรมหรือวิดีโอการฝึก
 
+// Approved 2026-12-11: first observed successful patient login notification,
+// unique per patient/event; read state is per staff account (shared accounts share reads).
+Table notifications {
+  id int [pk, increment]
+  patient_id int [not null, ref: > patient_profiles.patient_id]
+  event_type varchar(40) [not null, note: 'patient_first_login']
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (patient_id, event_type) [unique]
+    (created_at, id)
+  }
+}
+
+Table notification_reads {
+  notification_id int [not null, ref: > notifications.id]
+  user_id int [not null, ref: > users.id]
+  read_at timestamptz [not null, default: `now()`]
+  indexes {
+    (notification_id, user_id) [pk]
+    user_id
+  }
+}
+
 Table users {
   id int [pk, increment]
   role varchar(20) [not null, note: 'ประเภทผู้ใช้: patient=ผู้ป่วย, doctor=แพทย์, therapist=นักกายภาพ, admin=ผู้ดูแล']

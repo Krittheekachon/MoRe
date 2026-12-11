@@ -1242,3 +1242,41 @@ html[data-theme="dark"] .login-page--doctor .auth-form-panel { background: #0a16
   .auth-form-panel { padding-top: 20px; padding-bottom: 16px; }
   .auth-form-footer { margin-top: 0; }
 }
+
+/* Sign-in prioritizes the credentials at every screen size. */
+:is(.login-page--patient, .login-page--doctor) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+}
+
+:is(.login-page--patient, .login-page--doctor) .auth-shell {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  min-height: 0;
+}
+
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel {
+  min-height: 0;
+  padding: 28px 32px;
+  border: 1px solid var(--ui-line);
+  border-radius: 20px;
+  background: var(--ui-surface);
+}
+
+:is(.login-page--patient, .login-page--doctor) .auth-form-top { min-height: 44px; }
+:is(.login-page--patient, .login-page--doctor) :is(.patient-signin-logo, .signin-logo) { margin: 0; }
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-heading { margin-top: 20px; }
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-heading h1 { font-size: 1.75rem; }
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-heading p { font-size: 0.875rem; }
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-panel { margin-top: 24px; }
+:is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-registration { margin-top: 20px; padding-top: 16px; }
+:is(.login-page--patient, .login-page--doctor) .auth-role-switch { margin-top: 12px; font-size: 0.875rem; }
+.login-page--doctor .login-form > .auth-button { margin-top: 20px; }
+
+@media (max-width: 479px) {
+  :is(.login-page--patient, .login-page--doctor) .auth-form-panel { padding: 22px 20px; border-radius: 16px; }
+  :is(.login-page--patient, .login-page--doctor) .auth-form-panel .login-heading h1 { font-size: 1.5rem; }
+}

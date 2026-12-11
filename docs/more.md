@@ -1,5 +1,9 @@
 # MoRe Scope and Stack
 
+Torso range versioning (2026-12-11): user approved 80–130° for new training. Mock v8 and seated-leg-raise v2 use that range on both sides; mock v6/v7 and real v1 retain 80–115°. Knee thresholds and interruption timing remain unchanged. Local catalog metrics and additive checkpoints synchronized; historical checkpoint/result verification passed. Earlier v7-as-current entries below are historical.
+
+Internal personnel notifications (2026-12-11): first observed successful patient login creates one persistent event; existing bell shows real events and per-staff-account read receipts, linking to the patient's rehabilitation plan. Approved additive notifications/notification_reads schema; shared accounts share read state. Historical login timestamps are unavailable, so existing patients notify on their next successful login after rollout. See [notifications](notifications.md).
+
 Automatic preparation (2026-10-13): Start once, then stable trusted start pose automatically acquires chain baseline and starts existing countdown. Manual confirmation removed by user decision; anatomical identity remains unverified. Supersedes manual preflight entries below. See [tracking reliability](pose-tracking-accuracy.md).
 
 Ankle/proportion extension (2026-10-13): optional confirmed ankle–heel–toe geometry guard, loose-cuff guidance and synthetic individual-proportion/camera-scale cases. No fixed human leg ratio, auxiliary visibility gate or angle/DB change. Human multi-person and iPad results remain unmeasured. See [tracking reliability](pose-tracking-accuracy.md).
