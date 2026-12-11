@@ -50,6 +50,7 @@ next-env.d.ts
 # Reproducible local MediaPipe runtime/model assets
 /public/mediapipe/
 /output/playwright/
+/output/
 # Synthetic Demo credentials and identity manifest are machine-local.
 .demo/
 .next-demo/
