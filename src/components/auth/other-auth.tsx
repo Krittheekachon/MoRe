@@ -46,51 +46,10 @@ export function OtherAuth({ recovery = false }: { recovery?: boolean }) {
   return (
     <main className={`login-page login-page--doctor${recovery ? " login-page--recovery" : ""}`}>
       <div className="auth-shell auth-shell--mirror">
-        <aside className="auth-brand-panel">
-          <div className="auth-brand-head">
-            <MoreLogo size="hero" className="login-mark" />
-            <span className="auth-role-chip">บุคลากร</span>
-          </div>
-
-          <div className="auth-brand-copy">
-            <p className="auth-eyebrow">สำหรับแพทย์ นักกายภาพบำบัด และเจ้าหน้าที่</p>
-            <p className="auth-brand-headline">ดูแลผู้ป่วย<br />จากข้อมูลการฝึกจริง</p>
-            <ol className="auth-facts">
-              <li>
-                <span className="auth-fact-num">01</span>
-                <span className="auth-fact-body">
-                  <strong>รายชื่อผู้ป่วยในความดูแล</strong>
-                  <small>ค้นหาด้วยชื่อ HN หรือเลขบัตรประชาชน</small>
-                </span>
-              </li>
-              <li>
-                <span className="auth-fact-num">02</span>
-                <span className="auth-fact-body">
-                  <strong>ประวัติการประเมิน</strong>
-                  <small>ผลรายเซสชัน เซต และครั้งที่ทำได้จริง</small>
-                </span>
-              </li>
-              <li>
-                <span className="auth-fact-num">03</span>
-                <span className="auth-fact-body">
-                  <strong>แผนฟื้นฟูและเป้าหมาย</strong>
-                  <small>เทมเพลตแผนที่มอบหมายและเป้าหมายรายวัน</small>
-                </span>
-              </li>
-            </ol>
-          </div>
-
-          <p className="auth-brand-note">เข้าถึงข้อมูลผู้ป่วยตามบทบาทที่ระบบกำหนด</p>
-
-          <svg className="auth-brand-art auth-brand-art--doctor" viewBox="0 0 420 180" aria-hidden="true" focusable="false">
-            <path d="M0 96H118L134 62L154 132L170 78L184 96H246L262 74L278 112L292 96H420" />
-          </svg>
-        </aside>
-
         <section className="auth-form-panel" aria-labelledby="other-auth-heading">
           <div className="login-content">
             <div className="auth-form-top">
-              <span className="auth-form-kicker">สำหรับบุคลากร</span>
+              <MoreLogo size="compact" className="signin-logo" />
               <DisplaySettings />
             </div>
 
@@ -184,9 +143,6 @@ export function OtherAuth({ recovery = false }: { recovery?: boolean }) {
               </Link>
             </div>
 
-            <footer className="login-footer auth-form-footer">
-              <p>ระบบฟื้นฟูผู้ป่วยโรคหลอดเลือดสมอง MoRe</p>
-            </footer>
           </div>
         </section>
       </div>

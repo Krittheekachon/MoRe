@@ -1,6 +1,12 @@
 # UI Map
 
+Torso feedback (2026-12-11): newly opened training uses 80–130° on both sides (mock criteria v8, seated-leg-raise v2); historical v6/v7 mock and v1 real definitions retain 80–115°. Existing feedback/labels read the bound criteria. Reopen the camera before testing the new criteria; a set already partially saved under an older criteria version is protected by the existing version-mismatch guard.
+
+Live doctor bell (2026-12-11): replaces mock notices with persistent first-observed-patient-login events. Badge polls visible/focus/open; per-item click marks read and opens that patient's plan. Read-all uses an inbox snapshot; new events stay unread. Loading/empty/error/retry states retain the existing responsive bell composition. See [notifications](notifications.md).
+
 Doctor shared-account password update (2026-12-09): staff open `/doctor/change-password` from desktop navigation or the mobile menu. The form requires the current password plus matching new-password entries (8–128 characters), explains that the account is shared, and keeps the authenticated session bound to the new hash. No recovery flow or schema change.
+
+Doctor notifications (2026-12-09): the doctor topbar is sticky and carries a bell with an unread badge to the left of display settings and logout; the bell's `margin-left: auto` right-aligns that action cluster. Opening it shows a 380px dropdown under the bell with mock plan-related notices (new patient data → assign a rehabilitation plan), per-item read state, “อ่านทั้งหมด”, and a link to the patient list. Closing uses click-outside or Escape, returning focus to the bell; the panel closes on navigation. Below 640px the panel becomes a full-width sheet under the header, and below 480px header controls compact to 44px.
 
 System typeface (2026-12-09): Anuphan (self-hosted `@fontsource/anuphan`, Thai + Latin subsets, weights 400–700) is the app-wide face via `--font-sans`, imported once in the root layout; IBM Plex Sans Thai remains the fallback. Register, recovery, the patient/doctor shells, badges, controls and the MoRe wordmark all render Anuphan; form controls inherit instead of the browser default. No spacing or layout values changed.
 
@@ -339,3 +345,11 @@ Change Password (2026-10-14): direct-import `change-password.module.css` scopes 
 Patient recovery theme (2026-10-14): uses existing Login logo/heading/panel/form/button composition, DisplaySettings and theme tokens, with scoped field spacing and mobile top clearance. Recovery API/permissions unchanged. Browser verification not run.
 
 Profile date-size follow-up: scoped date input uses control height minus the wrapper border, explicit border-box/min/max height and native appearance reset. Outer date wrapper retains the same height as sex select. No date/age logic change; physical Safari verification pending.
+
+Role chooser compact layout (2026-12-11): user-requested two equal columns across desktop, tablet and mobile; centered icon/text/arrow cards, smaller heading/type/icon/spacing, 640px panel cap and narrow-screen padding. Existing identity, copy, theme/font settings and login destinations retained. Supersedes the earlier stacked role composition. Browser checks passed 320/390/768/834/1194/1440 widths with m/l/xl type sizes; physical devices pending.
+
+Patient login responsive refinement (2026-12-11): /login uses a bounded 1120px two-column shell from 768px, keeping form alongside compact introduction on iPad; below 768px uses a short logo/headline band above the form. Tablet feature descriptions are hidden while feature headings remain. White themed form surface, balanced padding and capped shell height replace the long stacked tablet introduction from the reported screenshot. Patient CSS only; existing authentication, registration/recovery destinations and Doctor UI retained.
+
+Patient login priority correction (2026-12-11): user explicitly removed the explanatory brand panel/features. /login now shows a single centered 480px credential card at every breakpoint, compact MoRe/settings header, login heading, credentials and primary submit; registration/recovery/role links retained. Supersedes the two-column introduction above. Removed the unavailable information footer. Authentication and validation unchanged.
+
+Doctor login focus (2026-12-11): matches the patient single centered 480px credential card; removed explanatory brand panel/features/art/footer, compact MoRe/settings header. Shared card CSS covers OtherAuth recovery composition as well. Existing doctor credentials, authentication and support/role links unchanged.

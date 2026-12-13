@@ -77,68 +77,18 @@ export function PatientLogin() {
     } finally { setPending(false); }
   }
 
-  function unavailable(title: string) {
-    openNotice({
-      title,
-      message: "หน้านี้ยังไม่พร้อมใช้งาน กรุณากลับไปที่หน้าเข้าสู่ระบบ",
-    });
-  }
-
   return (
     <main className="login-page login-page--patient">
       <div className="auth-shell">
-        <aside className="auth-brand-panel">
-          <div className="auth-brand-head">
-            <MoreLogo size="hero" className="login-mark" />
-            <span className="auth-role-chip">ผู้ป่วย</span>
-          </div>
-
-          <div className="auth-brand-copy">
-            <p className="auth-eyebrow">ระบบฟื้นฟูผู้ป่วยโรคหลอดเลือดสมอง</p>
-            <p className="auth-brand-headline">ฝึกต่อเนื่องที่บ้าน<br />ตามแผนของทีมดูแล</p>
-            <ol className="auth-facts">
-              <li>
-                <span className="auth-fact-num">01</span>
-                <span className="auth-fact-body">
-                  <strong>ฝึกตามแผนที่นักกายภาพกำหนด</strong>
-                  <small>เป้าหมายรายวันและจำนวนเซตของแต่ละท่า</small>
-                </span>
-              </li>
-              <li>
-                <span className="auth-fact-num">02</span>
-                <span className="auth-fact-body">
-                  <strong>กล้องช่วยนับและตรวจท่า</strong>
-                  <small>ตรวจนับครั้งและประเมินท่าทางระหว่างฝึก</small>
-                </span>
-              </li>
-              <li>
-                <span className="auth-fact-num">03</span>
-                <span className="auth-fact-body">
-                  <strong>ผลการฝึกถึงทีมดูแล</strong>
-                  <small>ทุกเซตที่บันทึกแล้วพร้อมให้ทีมติดตาม</small>
-                </span>
-              </li>
-            </ol>
-          </div>
-
-          <p className="auth-brand-note">MoRe ช่วยงานฟื้นฟูผู้ป่วย ไม่ใช่การวินิจฉัยทางการแพทย์</p>
-
-          <svg className="auth-brand-art auth-brand-art--patient" viewBox="0 0 260 260" aria-hidden="true" focusable="false">
-            <path d="M14 246C22 150 76 70 170 34C200 22 226 16 246 14" />
-            <path d="M52 246C62 164 106 98 190 66C214 57 232 52 246 50" opacity="0.72" />
-            <path d="M92 246C102 182 138 130 210 104" opacity="0.48" />
-          </svg>
-        </aside>
-
         <section className="auth-form-panel" aria-labelledby="login-heading">
           <div className="login-content">
             <div className="auth-form-top">
-              <span className="auth-form-kicker">สำหรับผู้ป่วย</span>
+              <MoreLogo size="compact" className="patient-signin-logo" />
               <DisplaySettings />
             </div>
 
             <header className="login-heading">
-              <h1 id="login-heading">เข้าสู่ระบบ</h1>
+              <h1 id="login-heading">เข้าสู่ระบบผู้ป่วย</h1>
               <p>ใช้เลขบัตรประชาชน 13 หลักและรหัสผ่านของคุณ</p>
             </header>
 
@@ -213,11 +163,6 @@ export function PatientLogin() {
               </Link>
             </div>
 
-            <footer className="login-footer auth-form-footer">
-              <button className="text-action" type="button" onClick={() => unavailable("ระบบฟื้นฟูผู้ป่วยทางการแพทย์")}>
-                ระบบฟื้นฟูผู้ป่วยทางการแพทย์
-              </button>
-            </footer>
           </div>
         </section>
       </div>

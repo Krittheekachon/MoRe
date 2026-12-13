@@ -84,21 +84,15 @@ async function seed() {
         const metricId = metricRes.rows[0].id;
         syncedMetrics++;
 
-        for (const spec of seatedLegRaisePhases) {
+        for (const version of [1, 2]) for (const spec of seatedLegRaisePhases) {
           const cpCode = `knee-${side}-${spec.phase}`;
           await client.query(
             `INSERT INTO exercise_checkpoints
               (exercise_id, metric_id, code, phase, min_value, max_value, feedback_code, instruction_th, weight, criteria_version)
-             VALUES ($1, $2, $3, $4, $5, $6, 'seated_leg_raise_v1', $7, 1, 1)
+             VALUES ($1, $2, $3, $4, $5, $6, $8, $7, 1, $9)
              ON CONFLICT (exercise_id, code, criteria_version)
-             DO UPDATE SET
-               metric_id = EXCLUDED.metric_id,
-               phase = EXCLUDED.phase,
-               min_value = EXCLUDED.min_value,
-               max_value = EXCLUDED.max_value,
-               feedback_code = EXCLUDED.feedback_code,
-               instruction_th = EXCLUDED.instruction_th`,
-            [seatedId, metricId, cpCode, spec.phase, spec.min, spec.max, spec.instruction],
+             DO NOTHING`,
+            [seatedId, metricId, cpCode, spec.phase, spec.min, spec.max, spec.instruction, `seated_leg_raise_v${version}`, version],
           );
           syncedCheckpoints++;
         }

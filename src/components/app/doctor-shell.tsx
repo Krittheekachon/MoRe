@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { LogoutButton } from "./logout-button";
 import { DisplaySettings } from "./display-settings";
+import { DoctorNotifications } from "./doctor-notifications";
 import type { PatientProfile } from "@/lib/demo-data";
 
 export function DoctorShell({ children, doctor = false, demo = false }: { children: ReactNode; doctor?: boolean; patientProfile?: PatientProfile; demo?: boolean }) {
@@ -50,6 +51,7 @@ export function DoctorShell({ children, doctor = false, demo = false }: { childr
       <span className="app-role">{doctor ? "แพทย์ / นักกายภาพ" : "ผู้ป่วย"}</span>
       <nav className="topbar-nav" aria-label="เมนูแพทย์">{nav.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className="topbar-nav-link" aria-current={isDoctorNavActive(href) ? "page" : undefined}><Icon size={18} /><span>{label}</span></Link>)}</nav>
       {demo && <span className="demo-label" aria-label="DEMO สังเคราะห์">DEMO<span className="demo-label-detail"> สังเคราะห์</span></span>}
+      {doctor && <DoctorNotifications />}
       <DisplaySettings hideAudio />
       <div className="app-logout"><LogoutButton compact={doctor} destination={doctor ? "/doctor/login" : "/"} /></div>
     </header>

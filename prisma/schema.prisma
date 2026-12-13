@@ -26,6 +26,7 @@ model User {
   templates           RehabilitationTemplate[]
   createdPlans        RehabilitationPlan[]
   configuredExercises PlanExercise[]
+  notificationReads NotificationRead[]
 
   @@map("users")
 }
@@ -48,9 +49,35 @@ model PatientProfile {
   user  User                 @relation(fields: [patient_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   plans RehabilitationPlan[]
   days  RehabilitationDay[]
+  notifications Notification[]
 
 
   @@map("patient_profiles")
+}
+
+model Notification {
+  id Int @id @default(autoincrement()) @db.Integer
+  patient_id Int @db.Integer
+  event_type String @db.VarChar(40)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  patient PatientProfile @relation(fields: [patient_id], references: [patient_id], onDelete: NoAction, onUpdate: NoAction)
+  reads NotificationRead[]
+
+  @@unique([patient_id, event_type])
+  @@index([created_at, id])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  notification_id Int @db.Integer
+  user_id Int @db.Integer
+  read_at DateTime @default(now()) @db.Timestamptz(6)
+  notification Notification @relation(fields: [notification_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user User @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([notification_id, user_id])
+  @@index([user_id])
+  @@map("notification_reads")
 }
 
 
