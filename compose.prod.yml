@@ -1,0 +1,71 @@
+# Production Docker Compose stack for MoRe (Ubuntu server / local staging).
+# Usage:
+#   Run migrations + seed : docker compose -f compose.prod.yml --profile ops run --rm migrate
+#   Start web + database  : docker compose -f compose.prod.yml up -d
+#   Create real doctor    : docker compose -f compose.prod.yml --profile ops run --rm migrate \
+#                             node scripts/create-doctor.mjs --login dr.name --name "ชื่อแพทย์" --password "..."
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-more_prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-more}
+    # Bound to loopback only; not exposed directly to the university LAN/Internet.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - more_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: ${MORE_IMAGE:-ghcr.io/krittheekachon/more}:migrator-${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrator
+    profiles: ["ops"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Connects over Docker's private internal network to service `db` on port 5432.
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://${POSTGRES_USER:-more_prod}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-more}?schema=public}
+
+  web:
+    image: ${MORE_IMAGE:-ghcr.io/krittheekachon/more}:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Bound to 127.0.0.1 so only Cloudflare Tunnel / Nginx on the host can forward HTTPS traffic here.
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      MORE_DEMO_MODE: "0"
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      # Overrides host-side localhost:5434 from .env so container talks to `db:5432`.
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://${POSTGRES_USER:-more_prod}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-more}?schema=public}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  more_pgdata:

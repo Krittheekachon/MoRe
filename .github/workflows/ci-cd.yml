@@ -12,6 +12,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ----------------------------------------------------------------------------
+  # Stage 1: CI — verify TypeScript, ESLint, pose/audio unit tests, and build
+  # ----------------------------------------------------------------------------
   ci:
     name: CI (Typecheck, Lint, Unit Tests, Build)
     runs-on: ubuntu-latest
@@ -56,11 +59,77 @@ jobs:
       - name: Production build check
         run: npm run build
 
-  deploy:
-    name: Deploy to Ubuntu Server
+  # ----------------------------------------------------------------------------
+  # Stage 2: Build & Push Docker Images to GitHub Container Registry (GHCR)
+  # ----------------------------------------------------------------------------
+  build-and-push:
+    name: Build & Push Docker Images (GHCR)
     needs: ci
+    # Only publish images from main (never from untrusted PRs).
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image name and immutable SHA tag
+        id: meta
+        run: |
+          OWNER_LOWER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "image=ghcr.io/${OWNER_LOWER}/more" >> "$GITHUB_OUTPUT"
+          echo "image_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push web runner image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: runner
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.image_tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - name: Build and push migrator image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: migrator
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:migrator-latest
+            ${{ steps.meta.outputs.image }}:migrator-${{ steps.meta.outputs.image_tag }}
+          cache-from: type=gha,scope=migrator
+          cache-to: type=gha,scope=migrator,mode=max
+
+  # ----------------------------------------------------------------------------
+  # Stage 3: Deploy Immutable Docker Images to Ubuntu Server (Self-Hosted Runner)
+  # ----------------------------------------------------------------------------
+  deploy:
+    name: Deploy to Ubuntu Server (Docker)
+    needs: build-and-push
     # Safety gate:
-    # 1. Never runs on pull_request (prevents untrusted PR code from executing on your PC).
+    # 1. Never runs on pull_request.
     # 2. Stays cleanly skipped until you set repository variable ENABLE_UBUNTU_DEPLOY=true
     #    after registering your Ubuntu self-hosted runner.
     if: >-
@@ -68,19 +137,46 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && vars.ENABLE_UBUNTU_DEPLOY == 'true')
     runs-on: [self-hosted, linux, more-ubuntu]
     environment: production
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - name: Deploy latest main on Ubuntu server
+      - name: Checkout deployment files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            compose.prod.yml
+            scripts/deploy-docker.sh
+            scripts/backup-db.sh
+
+      - name: Sync deployment files into server APP_DIR (preserving .env)
         env:
           APP_DIR: ${{ vars.UBUNTU_APP_DIR || '/srv/more' }}
         run: |
           set -euo pipefail
           if [[ ! -d "$APP_DIR" ]]; then
             echo "ERROR: APP_DIR ($APP_DIR) not found on Ubuntu server." >&2
-            echo "Set GitHub repo variable UBUNTU_APP_DIR to your MoRe clone path (e.g. /home/youruser/MoRe)." >&2
+            echo "Create $APP_DIR with your production .env, or set GitHub repo variable UBUNTU_APP_DIR." >&2
             exit 1
           fi
-          cd "$APP_DIR"
-          git fetch origin main
-          git checkout main
-          git reset --hard origin/main
-          bash scripts/deploy-ubuntu.sh
+          mkdir -p "$APP_DIR/scripts"
+          cp compose.prod.yml "$APP_DIR/compose.prod.yml"
+          cp scripts/deploy-docker.sh "$APP_DIR/scripts/deploy-docker.sh"
+          cp scripts/backup-db.sh "$APP_DIR/scripts/backup-db.sh"
+          chmod +x "$APP_DIR/scripts/deploy-docker.sh" "$APP_DIR/scripts/backup-db.sh"
+
+      - name: Log in to GitHub Container Registry on server
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull immutable images, migrate DB, and restart web container
+        env:
+          APP_DIR: ${{ vars.UBUNTU_APP_DIR || '/srv/more' }}
+          MORE_IMAGE: ${{ needs.build-and-push.outputs.image }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          bash "$APP_DIR/scripts/deploy-docker.sh"

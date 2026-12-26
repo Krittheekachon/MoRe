@@ -1,0 +1,40 @@
+# Version control and CI metadata
+.git
+.github
+.gitignore
+
+# Dependencies and build outputs (rebuilt cleanly inside Docker)
+node_modules
+.next
+.next-demo
+out
+build
+*.tsbuildinfo
+next-env.d.ts
+src/generated
+
+# Secrets and machine-local runtime files (NEVER bake into Docker images!)
+.env
+.env.*
+.demo
+certificates
+TEST_ACCOUNTS.md
+
+# Reproducible assets downloaded and SHA256-verified during Docker build
+public/mediapipe
+
+# Tests, docs, and local scratch artifacts
+docs
+tests
+output
+scratch
+coverage
+test-results
+playwright-report
+.playwright-cli
+.agents
+.claude
+.codex
+.windsurf
+*.log
+.DS_Store

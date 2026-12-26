@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Containerized production deploy script for MoRe (Docker Compose + GHCR).
+# Safe to run manually on the Ubuntu server or from a GitHub Actions self-hosted runner.
+# Never prints .env values, passwords, or national IDs.
+#
+# Usage:
+#   bash scripts/deploy-docker.sh                # Pull & deploy IMAGE_TAG (default: latest) from GHCR
+#   IMAGE_TAG=sha-abc1234 bash scripts/deploy-docker.sh   # Deploy/rollback a specific immutable image tag
+#   bash scripts/deploy-docker.sh --local-build  # Build images locally (useful for laptop staging tests)
+
+ROOT_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+cd "$ROOT_DIR"
+
+LOCAL_BUILD=0
+for arg in "$@"; do
+  case "$arg" in
+    --local-build) LOCAL_BUILD=1 ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      echo "Usage: $0 [--local-build]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+COMPOSE_FILE="${COMPOSE_FILE:-compose.prod.yml}"
+export MORE_IMAGE="${MORE_IMAGE:-ghcr.io/krittheekachon/more}"
+export IMAGE_TAG="${IMAGE_TAG:-latest}"
+
+echo "==> [1/6] Checking server environment (${ROOT_DIR})"
+if [[ ! -f "$ROOT_DIR/.env" ]]; then
+  echo "ERROR: Missing $ROOT_DIR/.env. Copy .env.example to .env and configure server secrets first." >&2
+  exit 1
+fi
+if [[ ! -f "$ROOT_DIR/$COMPOSE_FILE" ]]; then
+  echo "ERROR: Missing $ROOT_DIR/$COMPOSE_FILE." >&2
+  exit 1
+fi
+
+for cmd in docker curl; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "ERROR: Required command '$cmd' is not installed or not in PATH." >&2
+    exit 1
+  fi
+done
+
+# Read only non-secret APP_PORT if configured in .env (default 3000).
+APP_PORT="$(grep -E '^APP_PORT=' "$ROOT_DIR/.env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+APP_PORT="${APP_PORT:-3000}"
+
+if [[ "$LOCAL_BUILD" -eq 1 ]]; then
+  echo "==> [2/6] Building Docker images locally (migrator + runner)"
+  docker compose -f "$COMPOSE_FILE" --profile ops build migrate web
+else
+  echo "==> [2/6] Pulling images from registry (${MORE_IMAGE}:${IMAGE_TAG} & migrator-${IMAGE_TAG})"
+  docker compose -f "$COMPOSE_FILE" --profile ops pull migrate web
+fi
+
+echo "==> [3/6] Ensuring PostgreSQL container (db) is running and healthy"
+docker compose -f "$COMPOSE_FILE" up -d db
+for i in $(seq 1 30); do
+  DB_CID="$(docker compose -f "$COMPOSE_FILE" ps -q db)"
+  STATUS="$(docker inspect --format '{{.State.Health.Status}}' "$DB_CID" 2>/dev/null || echo starting)"
+  if [[ "$STATUS" == "healthy" ]]; then
+    break
+  fi
+  if [[ "$i" -eq 30 ]]; then
+    echo "ERROR: PostgreSQL container did not become healthy in time (last status: $STATUS)." >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+echo "==> [4/6] Running one-shot database migration and catalog seed"
+docker compose -f "$COMPOSE_FILE" --profile ops run --rm migrate
+
+echo "==> [5/6] Starting/updating web container (${MORE_IMAGE}:${IMAGE_TAG})"
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web
+
+echo "==> [6/6] Verifying local HTTP readiness on 127.0.0.1:${APP_PORT}"
+for i in $(seq 1 30); do
+  if curl -fsS -o /dev/null "http://127.0.0.1:${APP_PORT}/"; then
+    echo "${IMAGE_TAG}" > "$ROOT_DIR/.last-deployed-tag"
+    docker image prune -f >/dev/null 2>&1 || true
+    echo "Deploy succeeded! Image ${MORE_IMAGE}:${IMAGE_TAG} is live on http://127.0.0.1:${APP_PORT}"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "ERROR: web container did not respond with HTTP 200 on http://127.0.0.1:${APP_PORT} within 30s." >&2
+docker compose -f "$COMPOSE_FILE" logs --tail=50 web || true
+exit 1

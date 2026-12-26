@@ -1,72 +1,100 @@
-# MoRe Ubuntu Server & CI/CD Setup Guide
+# MoRe Ubuntu Server & Docker CI/CD Setup Guide (GHCR)
 
-This guide walks through setting up an unused **Ubuntu PC** as the production server for **MoRe** with automatic **CI/CD** via GitHub Actions and free HTTPS via **Cloudflare Tunnel** (no router port-forwarding required).
+This guide walks through deploying **MoRe** on an **Ubuntu PC** (including behind a university network / KKU VPN) using a modern containerized workflow: **Multi-stage Docker + GitHub Container Registry (GHCR) + GitHub Actions Self-Hosted Runner + Cloudflare Tunnel HTTPS**.
 
-> **Why HTTPS is required:**
-> 1. Mobile and iPad browsers block `getUserMedia` (camera access for MediaPipe pose tracking) on non-localhost HTTP.
-> 2. MoRe's production session cookies set the `Secure` attribute, and POST mutations validate the `Origin` header against `AUTH_ORIGIN`.
+> **Why HTTPS is mandatory for MoRe:**
+> 1. Mobile, iPad, and desktop browsers block `getUserMedia` (camera access for MediaPipe pose tracking) on non-localhost HTTP (`http://<IP>:3000`).
+> 2. Production session cookies set `Secure` (`src/lib/account-session.ts`), so browsers drop login/registration sessions over plain HTTP.
+> 3. POST mutations validate the `Origin` header against `AUTH_ORIGIN` (`src/lib/account-http.ts`).
+
+---
+
+## Architecture Overview
+
+```text
+Developer Laptop (anywhere, no VPN needed)
+  └─ git push origin main
+       ▼
+GitHub (Cloud)
+  ├─ Job 1 (ci)             : tsc, eslint, 2,018 pose/audio unit tests, next build
+  ├─ Job 2 (build-and-push) : build Docker images (runner + migrator) → push to GHCR
+  │                           ghcr.io/<owner>/more:sha-<commit> & :latest
+  │                           ghcr.io/<owner>/more:migrator-sha-<commit> & :migrator-latest
+  └─ Job 3 (deploy)         : trigger self-hosted runner on Ubuntu (gated by ENABLE_UBUNTU_DEPLOY=true)
+       ▲
+       │ Outbound HTTPS (443) — works behind KKU VPN/firewall
+Ubuntu Server (only needs Docker + Runner + HTTPS tunnel; no Node/PM2/git build!)
+  ├─ Self-Hosted Runner     : syncs compose.prod.yml & scripts, logs into GHCR with GITHUB_TOKEN,
+  │                           runs scripts/deploy-docker.sh
+  ├─ Docker Compose Stack   :
+  │   ├─ db (postgres:17)   : 127.0.0.1:5434, persistent volume `more_pgdata`
+  │   ├─ migrate (one-shot) : runs `prisma migrate deploy` + `prisma/seed.mjs`
+  │   └─ web (Next.js)      : 127.0.0.1:3000, non-root `nextjs`, MediaPipe assets baked in
+  └─ Cloudflare Tunnel / Nginx : serves real HTTPS (https://...) → 127.0.0.1:3000
+```
 
 ---
 
 ## Files Prepared in This Repository
 
-- [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) — GitHub Actions workflow:
-  - **`ci` job** (runs on GitHub cloud `ubuntu-latest` for every push & PR to `main`): runs `npm ci`, Prisma client generation, `next typegen`, `tsc --noEmit`, ESLint, 6 pose/audio unit test suites (2,018 assertions), and `npm run build`.
-  - **`deploy` job** (runs on your Ubuntu self-hosted runner labeled `more-ubuntu`): runs **only** on `push` to `main` (or manual `workflow_dispatch`), **only** after `ci` passes, and **only** when GitHub repository variable `ENABLE_UBUNTU_DEPLOY=true` is enabled.
-- [`scripts/deploy-ubuntu.sh`](../scripts/deploy-ubuntu.sh) — Idempotent deploy script (ensures PostgreSQL `db` is healthy, runs `npm ci`, Prisma generate/migrate/seed, MediaPipe model provisioning if missing, `npm run build`, PM2 reload, and HTTP 200 readiness check).
-- [`ecosystem.config.cjs`](../ecosystem.config.cjs) — PM2 production config binding Next.js to `127.0.0.1:3000` with `MORE_DEMO_MODE=0`.
-- [`scripts/backup-db.sh`](../scripts/backup-db.sh) — Daily compressed PostgreSQL backup script with 14-day rotation (`~/more-backups`).
+- [`Dockerfile`](../Dockerfile) — Multi-stage production build (`deps` → `builder` → `migrator` & `runner`). Bakes SHA256-verified MediaPipe Full/Heavy models + WASM into `runner` and runs Next.js standalone as non-root user `nextjs`.
+- [`.dockerignore`](../.dockerignore) — Excludes `.env`, `.git`, `node_modules`, `.next`, tests, and local artifacts from Docker build context.
+- [`compose.prod.yml`](../compose.prod.yml) — Production Docker Compose stack (`db`, one-shot `migrate` under `ops` profile, and `web` bound to `127.0.0.1:3000`).
+- [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) — 3-stage pipeline: `ci` → `build-and-push` (GHCR) → `deploy` (self-hosted runner, gated by `ENABLE_UBUNTU_DEPLOY=true`).
+- [`scripts/deploy-docker.sh`](../scripts/deploy-docker.sh) — Pulls immutable `IMAGE_TAG` images, waits for PostgreSQL `healthy`, runs one-shot migrations + catalog seed, restarts `web`, verifies HTTP 200, and records `.last-deployed-tag`.
+- [`scripts/backup-db.sh`](../scripts/backup-db.sh) — Daily gzipped PostgreSQL backup (`pg_dump`) with 14-day retention (`~/more-backups`).
+- *(Fallback)* [`scripts/deploy-ubuntu.sh`](../scripts/deploy-ubuntu.sh) and [`ecosystem.config.cjs`](../ecosystem.config.cjs) remain available if you ever need non-Docker PM2 deployment.
 
 ---
 
-## Step 1: Install Base Tools on Ubuntu (One-Time)
+## Step 1: Test Locally on Your Laptop First (Local Staging)
 
-Recommended OS: **Ubuntu Server 24.04 LTS** (or Ubuntu Desktop 24.04 LTS). Connect via Ethernet if possible and enable *"Restore on AC Power Loss"* in BIOS.
+Before touching the server, verify the production Docker build on your own machine:
+
+```bash
+# Build both migrator and web runner images locally
+docker compose -f compose.prod.yml --profile ops build migrate web
+
+# Or run the full deploy script against local builds (requires your local .env)
+bash scripts/deploy-docker.sh --local-build
+```
+
+Verify `http://localhost:3000/` responds and stop the local staging `web` container when done (`docker compose -f compose.prod.yml stop web`).
+
+---
+
+## Step 2: Prepare the Ubuntu Server (One-Time via KKU VPN + SSH)
+
+Recommended OS: **Ubuntu Server 24.04 LTS** or **Ubuntu Desktop 24.04 LTS**. Notice you do **not** need to install Node.js, PM2, or a GitHub Deploy Key on the Ubuntu server!
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y git curl ca-certificates gnupg
-
-# 1. Install Node.js 22 LTS
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt install -y nodejs
-node -v   # verify v22.x
-
-# 2. Install PM2 globally
-sudo npm install -g pm2
-
-# 3. Install Docker Engine + Compose plugin
-sudo apt install -y docker.io docker-compose-v2
+sudo apt install -y curl ca-certificates docker.io docker-compose-v2
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 ```
 
-> **Log out and log back in** (or run `newgrp docker`) so your user can run `docker compose` without `sudo`.
+> **Log out and log back in** (or run `newgrp docker`) so your user can run `docker` without `sudo`.
 
 ---
 
-## Step 2: Clone MoRe and Configure Server `.env`
-
-Create `/srv/more` owned by your Ubuntu user (matches the default `UBUNTU_APP_DIR=/srv/more` in `.github/workflows/ci-cd.yml`):
+## Step 3: Create `/srv/more` and Production `.env`
 
 ```bash
 sudo mkdir -p /srv/more
 sudo chown "$USER:$USER" /srv/more
-git clone https://github.com/Krittheekachon/MoRe.git /srv/more
 cd /srv/more
-cp .env.example .env
-chmod 600 .env
 ```
 
-Generate **3 independent 64-character hex keys** (run 3 times and paste each into its own field):
+Generate **3 independent 64-character hex keys** (using OpenSSL, no Node needed on the server):
 
 ```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+openssl rand -hex 32
+openssl rand -hex 32
+openssl rand -hex 32
 ```
 
-Edit `/srv/more/.env`:
+Create `/srv/more/.env` (`nano /srv/more/.env`) and restrict permissions (`chmod 600 /srv/more/.env`):
 
 ```dotenv
 POSTGRES_USER=more_prod
@@ -74,17 +102,20 @@ POSTGRES_PASSWORD=CHOOSE_A_STRONG_PASSWORD_WITHOUT_DOLLAR_SIGN
 POSTGRES_DB=more
 POSTGRES_PORT=5434
 
+# Host-side URL (for host tools). Inside Docker, compose.prod.yml automatically connects to db:5432.
+# Only set DOCKER_DATABASE_URL explicitly if your password contains special characters that need URL-encoding.
 DATABASE_URL="postgresql://more_prod:CHOOSE_A_STRONG_PASSWORD_WITHOUT_DOLLAR_SIGN@localhost:5434/more?schema=public"
 
 AUTH_SESSION_SECRET=<FIRST_64_HEX_KEY>
 NATIONAL_ID_LOOKUP_KEY=<SECOND_64_HEX_KEY>
 NATIONAL_ID_ENCRYPTION_KEY=<THIRD_64_HEX_KEY>
 
-# Set to your exact public HTTPS URL from Step 4 (no trailing slash):
+# Set to your exact public HTTPS URL from Step 5 (no trailing slash):
 AUTH_ORIGIN=https://more.yourdomain.com
 
+# Optional: change if port 3000 is already used on the server
+APP_PORT=3000
 MORE_DEMO_MODE=0
-DEMO_PORT=3001
 ```
 
 > **Security rules:**
@@ -93,33 +124,32 @@ DEMO_PORT=3001
 
 ---
 
-## Step 3: Run the First Deploy & Create a Doctor Account
+## Step 4: Connect Ubuntu to GitHub Actions (Self-Hosted Runner)
 
-```bash
-cd /srv/more
-bash scripts/deploy-ubuntu.sh
-```
+1. On GitHub, open your repository → **Settings → Actions → Runners → New self-hosted runner → Linux (x64)**.
+2. Run the download commands inside `~/actions-runner` (**outside** `/srv/more`).
+3. Configure with the **`more-ubuntu`** label:
+   ```bash
+   ./config.sh --url https://github.com/Krittheekachon/MoRe --token <TOKEN_FROM_GITHUB> --labels more-ubuntu
+   ```
+4. Install and start as a persistent systemd service:
+   ```bash
+   sudo ./svc.sh install
+   sudo ./svc.sh start
+   sudo ./svc.sh status
+   ```
+5. Enable automatic Docker deployment in GitHub:
+   - Go to **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+     - `ENABLE_UBUNTU_DEPLOY` = `true`
+     - *(Optional, only if not using `/srv/more`)* `UBUNTU_APP_DIR` = `/home/youruser/more`
 
-Enable PM2 to auto-start MoRe whenever the Ubuntu PC reboots:
-
-```bash
-pm2 startup
-# Copy and run the exact `sudo env PATH=...` command that PM2 prints, then:
-pm2 save
-```
-
-Create your first real doctor/therapist account (interactive, never logs password):
-
-```bash
-cd /srv/more
-node scripts/create-doctor.mjs
-```
+Now push to `main` (or trigger **Actions → CI/CD → Run workflow**). GitHub will build the Docker images, push them to GHCR, and automatically deploy them onto your Ubuntu server!
 
 ---
 
-## Step 4: Expose MoRe Over Real HTTPS (Cloudflare Tunnel)
+## Step 5: Expose Over Real HTTPS & Create First Doctor Account
 
-Install `cloudflared` on Ubuntu:
+### Install Cloudflare Tunnel (`cloudflared`)
 
 ```bash
 curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
@@ -127,85 +157,65 @@ echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudf
 sudo apt update && sudo apt install -y cloudflared
 ```
 
-### Option A: Permanent Domain (Recommended for Medical Team Testing)
-1. Add your domain to a free **Cloudflare** account.
-2. Open **Cloudflare Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**.
-3. Copy the install command Cloudflare provides:
-   ```bash
-   sudo cloudflared service install <YOUR_TUNNEL_TOKEN>
-   ```
-4. Under **Public Hostname**, map `more.yourdomain.com` → `HTTP` → `127.0.0.1:3000`.
-5. Make sure `AUTH_ORIGIN=https://more.yourdomain.com` is set in `/srv/more/.env`, then reload PM2:
-   ```bash
-   pm2 reload more --update-env
-   ```
+- **Option A — Quick Free HTTPS (No Domain Needed Yet):**
+  ```bash
+  cloudflared tunnel --url http://127.0.0.1:3000
+  ```
+  Copy the printed `https://....trycloudflare.com` URL into `AUTH_ORIGIN` in `/srv/more/.env`, then recreate the `web` container:
+  ```bash
+  cd /srv/more && docker compose -f compose.prod.yml up -d --force-recreate web
+  ```
+  *(Note: Quick Tunnel URLs change on restart; ideal for testing before obtaining a domain.)*
 
-### Option B: Quick Temporary HTTPS Test (No Domain Needed)
+- **Option B — Permanent Domain (Recommended for Real Testing):**
+  1. Add your domain to Cloudflare → **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**.
+  2. Run `sudo cloudflared service install <YOUR_TUNNEL_TOKEN>` on Ubuntu.
+  3. Map `more.yourdomain.com` → `HTTP` → `127.0.0.1:3000`.
+  4. Set `AUTH_ORIGIN=https://more.yourdomain.com` in `/srv/more/.env` and run `docker compose -f compose.prod.yml up -d --force-recreate web`.
+
+### Create Your First Real Doctor Account
+
 ```bash
-cloudflared tunnel --url http://127.0.0.1:3000
+cd /srv/more
+docker compose -f compose.prod.yml --profile ops run --rm migrate \
+  node scripts/create-doctor.mjs \
+  --login dr.somchai \
+  --name "นพ. สมชาย" \
+  --password "CHANGE_THIS_STRONG_PASSWORD"
 ```
-Update `AUTH_ORIGIN` in `/srv/more/.env` to the printed `https://....trycloudflare.com` URL and run `pm2 reload more --update-env`. *(Note: the temporary URL changes whenever `cloudflared` restarts.)*
 
 ---
 
-## Step 5: Connect the Ubuntu PC to GitHub Actions (CD)
+## Step 6: Daily Backups & Instant Rollback
 
-1. On GitHub, open your repository → **Settings → Actions → Runners → New self-hosted runner → Linux (x64)**.
-2. Run the download commands GitHub displays inside a dedicated directory (e.g. `~/actions-runner`, **not** inside `/srv/more`).
-3. When running `./config.sh`, add the custom label **`more-ubuntu`** (this matches `runs-on: [self-hosted, linux, more-ubuntu]` in `.github/workflows/ci-cd.yml`):
-   ```bash
-   ./config.sh --url https://github.com/Krittheekachon/MoRe --token <TOKEN_FROM_GITHUB> --labels more-ubuntu
-   ```
-4. Install the runner as a persistent background service:
-   ```bash
-   sudo ./svc.sh install
-   sudo ./svc.sh start
-   sudo ./svc.sh status
-   ```
-5. Enable automatic CD in GitHub:
-   - Go to **Settings → Secrets and variables → Actions → Variables → New repository variable**:
-     - Name: `ENABLE_UBUNTU_DEPLOY` · Value: `true`
-     - *(Optional, only if you cloned somewhere other than `/srv/more`)* Name: `UBUNTU_APP_DIR` · Value: `/home/youruser/MoRe`
-
-From now on, every push to `main` automatically runs CI on GitHub and — if all checks pass — deploys straight to your Ubuntu PC!
-
-> **Keep the repository private** when using a self-hosted runner. The workflow already blocks `pull_request` events from running on `self-hosted`.
-
----
-
-## Step 6: Schedule Daily PostgreSQL Backups
-
-Add a daily 03:00 AM backup cron job on the Ubuntu server:
+### Schedule Daily 03:00 AM PostgreSQL Backups
 
 ```bash
+mkdir -p ~/more-backups
 crontab -e
 ```
 
-Add this line:
+Add (replace `<youruser>` with your actual Linux username):
 
 ```cron
-0 3 * * * /srv/more/scripts/backup-db.sh >> /home/$USER/more-backups/backup.log 2>&1
+0 3 * * * /srv/more/scripts/backup-db.sh >> /home/<youruser>/more-backups/backup.log 2>&1
 ```
 
-Test it once manually:
+Test once manually:
 
 ```bash
 bash /srv/more/scripts/backup-db.sh
 ```
 
----
+### Day-to-Day Operations & Rollback
 
-## Day-to-Day Operations & Troubleshooting
-
-- **Check app status & logs:** `pm2 status` and `pm2 logs more --lines 100`
-- **Check database container:** `cd /srv/more && docker compose ps`
-- **Manual redeploy:** `cd /srv/more && bash scripts/deploy-ubuntu.sh --pull`
-- **Force re-download MediaPipe models:** `cd /srv/more && bash scripts/deploy-ubuntu.sh --refresh-assets`
-- **403 `"ไม่อนุญาตคำขอนี้"` on login:** Confirm `AUTH_ORIGIN` in `/srv/more/.env` matches the exact browser `https://...` URL (no trailing slash) and run `pm2 reload more --update-env`.
-- **Rollback to a previous commit:**
+- **Check running containers & health:** `cd /srv/more && docker compose -f compose.prod.yml ps`
+- **Inspect web logs:** `cd /srv/more && docker compose -f compose.prod.yml logs -f --tail=100 web`
+- **Check currently deployed version:** `cat /srv/more/.last-deployed-tag`
+- **Rollback to a previous immutable image tag:**
   ```bash
   cd /srv/more
-  git log --oneline -n 5
-  git checkout <GOOD_COMMIT_HASH>
-  bash scripts/deploy-ubuntu.sh
+  docker images ghcr.io/krittheekachon/more
+  IMAGE_TAG=sha-<GOOD_COMMIT_7CHARS> bash scripts/deploy-docker.sh
   ```
+- **403 `"ไม่อนุญาตคำขอนี้"` on login:** Confirm `AUTH_ORIGIN` in `/srv/more/.env` matches the exact browser `https://...` URL (no trailing slash) and run `docker compose -f compose.prod.yml up -d --force-recreate web`.
