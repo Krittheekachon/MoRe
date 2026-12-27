@@ -21,7 +21,7 @@ export function RoleChooser() {
           <Link href="/login" className="role-option role-option--patient">
             <span className="role-icon"><UserRound size={30} aria-hidden="true" /></span>
             <span className="role-text">
-              <strong>คนไข้</strong>
+              <strong>ผู้ป่วย</strong>
               <small>สำหรับผู้ที่ฝึกฟื้นฟูกับ MoRe</small>
             </span>
             <ArrowRight className="role-arrow" size={26} aria-hidden="true" />
