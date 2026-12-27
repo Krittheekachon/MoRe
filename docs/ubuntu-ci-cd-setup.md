@@ -2,6 +2,8 @@
 
 This guide walks through deploying **MoRe** on an **Ubuntu PC** (including behind a university network / KKU VPN) using a modern containerized workflow: **Multi-stage Docker + GitHub Container Registry (GHCR) + GitHub Actions Self-Hosted Runner + Cloudflare Tunnel HTTPS**.
 
+> For day-to-day operations, rollback, backup/restore, and troubleshooting after setup is live, see [`docs/operations-runbook.md`](operations-runbook.md).
+
 > **Why HTTPS is mandatory for MoRe:**
 > 1. Mobile, iPad, and desktop browsers block `getUserMedia` (camera access for MediaPipe pose tracking) on non-localhost HTTP (`http://<IP>:3000`).
 > 2. Production session cookies set `Secure` (`src/lib/account-session.ts`), so browsers drop login/registration sessions over plain HTTP.
