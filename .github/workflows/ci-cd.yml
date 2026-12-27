@@ -144,10 +144,7 @@ jobs:
       - name: Checkout deployment files
         uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            compose.prod.yml
-            scripts/deploy-docker.sh
-            scripts/backup-db.sh
+          fetch-depth: 1
 
       - name: Sync deployment files into server APP_DIR (preserving .env)
         env:
