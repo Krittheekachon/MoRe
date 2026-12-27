@@ -27,6 +27,7 @@ model User {
   createdPlans        RehabilitationPlan[]
   configuredExercises PlanExercise[]
   notificationReads NotificationRead[]
+  imuRecordings     ImuRecording[]
 
   @@map("users")
 }
@@ -308,6 +309,7 @@ model ExerciseSession {
   dailyExercise DailyExercise @relation(fields: [daily_exercise_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   cameraChecks  CameraCheck[]
   sets          ExerciseSet[]
+  imuRecordings ImuRecording[]
 
   @@map("exercise_sessions")
 }
@@ -397,4 +399,58 @@ model RepetitionCheckpointResult {
 
   @@id([repetition_id, checkpoint_id])
   @@map("repetition_checkpoint_results")
+}
+
+model ImuDevice {
+  id           Int            @id @default(autoincrement()) @db.Integer
+  device_code  String         @unique @db.VarChar(60)
+  label        String         @db.VarChar(120)
+  token_hash   String         @unique @db.VarChar(64)
+  is_active    Boolean        @default(true)
+  last_seen_at DateTime?      @db.Timestamptz(6)
+  created_at   DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime       @default(now()) @db.Timestamptz(6)
+  recordings   ImuRecording[]
+
+  @@map("imu_devices")
+}
+
+model ImuRecording {
+  id                  Int              @id @default(autoincrement()) @db.Integer
+  device_id           Int              @db.Integer
+  started_by_user_id  Int?             @db.Integer
+  exercise_session_id Int?             @db.Integer
+  status              String           @default("recording") @db.VarChar(20)
+  sample_rate_hz      Int?             @db.SmallInt
+  sensor_map_json     Json             @db.JsonB
+  notes               String?          @db.Text
+  started_at          DateTime         @default(now()) @db.Timestamptz(6)
+  ended_at            DateTime?        @db.Timestamptz(6)
+  frame_count         Int              @default(0) @db.Integer
+  dropped_frames      Int              @default(0) @db.Integer
+
+  device          ImuDevice        @relation(fields: [device_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  startedBy       User?            @relation(fields: [started_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  exerciseSession ExerciseSession? @relation(fields: [exercise_session_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  chunks          ImuRawChunk[]
+
+  @@index([device_id, started_at])
+  @@index([exercise_session_id])
+  @@map("imu_recordings")
+}
+
+model ImuRawChunk {
+  id            Int          @id @default(autoincrement()) @db.Integer
+  recording_id  Int          @db.Integer
+  chunk_index   Int          @db.Integer
+  started_ts_ms BigInt       @db.BigInt
+  ended_ts_ms   BigInt       @db.BigInt
+  frame_count   Int          @db.SmallInt
+  received_at   DateTime     @default(now()) @db.Timestamptz(6)
+  frames_json   Json         @db.JsonB
+
+  recording ImuRecording @relation(fields: [recording_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recording_id, chunk_index])
+  @@map("imu_raw_chunks")
 }

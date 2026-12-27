@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage production Dockerfile for MoRe (Next.js 16 + Prisma 7 + MediaPipe).
 # Targets:
-#   - migrator : lightweight DB migration, catalog seed, and doctor provisioning runner
+#   - migrator : lightweight DB migration, catalog seed, and doctor/IMU device provisioning runner
+#   - imu      : lightweight non-root standalone IMU WebSocket Acceptor (port 3002)
 #   - runner   : minimal non-root production Next.js standalone server (default)
 
 # ==============================================================================
@@ -58,12 +59,43 @@ RUN apt-get update \
 COPY prisma ./prisma
 COPY prisma7.config.ts ./prisma7.config.ts
 COPY scripts/create-doctor.mjs ./scripts/create-doctor.mjs
+COPY scripts/create-imu-device.mjs ./scripts/create-imu-device.mjs
+COPY src/lib/imu/protocol-core.mjs ./src/lib/imu/protocol-core.mjs
+COPY src/lib/imu/ticket-core.mjs ./src/lib/imu/ticket-core.mjs
 
 # Default command applies pending migrations and idempotently syncs exercise catalog.
 CMD ["sh", "-c", "npx --no-install prisma migrate deploy --config prisma7.config.ts && node prisma/seed.mjs"]
 
 # ==============================================================================
-# Stage 4: runner — minimal, non-root production web server (default target)
+# Stage 4: imu — lightweight, non-root IMU WebSocket Acceptor (6-axis, 6 sensors)
+# ==============================================================================
+FROM node:22-bookworm-slim AS imu
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV IMU_WS_HOST=0.0.0.0
+ENV IMU_WS_PORT=3002
+
+RUN npm install --no-save --no-audit --no-fund \
+    ws@8.23.4 \
+    pg@8.23.1 \
+    dotenv@18.0.5 \
+  && npm cache clean --force \
+  && addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 --ingroup nodejs imuuser
+
+COPY --chown=imuuser:nodejs src/lib/imu/protocol-core.mjs ./src/lib/imu/protocol-core.mjs
+COPY --chown=imuuser:nodejs src/lib/imu/ticket-core.mjs ./src/lib/imu/ticket-core.mjs
+COPY --chown=imuuser:nodejs services/imu-acceptor ./services/imu-acceptor
+
+USER imuuser
+
+EXPOSE 3002
+
+CMD ["node", "services/imu-acceptor/index.mjs"]
+
+# ==============================================================================
+# Stage 5: runner — minimal, non-root production web server (default target)
 # ==============================================================================
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app

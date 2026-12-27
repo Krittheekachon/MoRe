@@ -46,16 +46,18 @@ for cmd in docker curl; do
   fi
 done
 
-# Read only non-secret APP_PORT if configured in .env (default 3000).
+# Read only non-secret APP_PORT and IMU_WS_PORT if configured in .env.
 APP_PORT="$(grep -E '^APP_PORT=' "$ROOT_DIR/.env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
 APP_PORT="${APP_PORT:-3000}"
+IMU_WS_PORT="$(grep -E '^IMU_WS_PORT=' "$ROOT_DIR/.env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+IMU_WS_PORT="${IMU_WS_PORT:-3002}"
 
 if [[ "$LOCAL_BUILD" -eq 1 ]]; then
-  echo "==> [2/6] Building Docker images locally (migrator + runner)"
-  docker compose -f "$COMPOSE_FILE" --profile ops build migrate web
+  echo "==> [2/6] Building Docker images locally (migrator + web + imu)"
+  docker compose -f "$COMPOSE_FILE" --profile ops build migrate web imu
 else
-  echo "==> [2/6] Pulling images from registry (${MORE_IMAGE}:${IMAGE_TAG} & migrator-${IMAGE_TAG})"
-  docker compose -f "$COMPOSE_FILE" --profile ops pull migrate web
+  echo "==> [2/6] Pulling images from registry (${MORE_IMAGE}:${IMAGE_TAG}, migrator-${IMAGE_TAG}, imu-${IMAGE_TAG})"
+  docker compose -f "$COMPOSE_FILE" --profile ops pull migrate web imu
 fi
 
 echo "==> [3/6] Ensuring PostgreSQL container (db) is running and healthy"
@@ -76,20 +78,21 @@ done
 echo "==> [4/6] Running one-shot database migration and catalog seed"
 docker compose -f "$COMPOSE_FILE" --profile ops run --rm migrate
 
-echo "==> [5/6] Starting/updating web container (${MORE_IMAGE}:${IMAGE_TAG})"
-docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web
+echo "==> [5/6] Starting/updating web and imu containers (${MORE_IMAGE}:${IMAGE_TAG})"
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web imu
 
-echo "==> [6/6] Verifying local HTTP readiness on 127.0.0.1:${APP_PORT}"
+echo "==> [6/6] Verifying local HTTP readiness (web:${APP_PORT}, imu:${IMU_WS_PORT})"
 for i in $(seq 1 30); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:${APP_PORT}/"; then
+  if curl -fsS -o /dev/null "http://127.0.0.1:${APP_PORT}/" \
+    && curl -fsS -o /dev/null "http://127.0.0.1:${IMU_WS_PORT}/health"; then
     echo "${IMAGE_TAG}" > "$ROOT_DIR/.last-deployed-tag"
     docker image prune -f >/dev/null 2>&1 || true
-    echo "Deploy succeeded! Image ${MORE_IMAGE}:${IMAGE_TAG} is live on http://127.0.0.1:${APP_PORT}"
+    echo "Deploy succeeded! web (:${APP_PORT}) and imu (:${IMU_WS_PORT}) are live (${MORE_IMAGE}:${IMAGE_TAG})"
     exit 0
   fi
   sleep 1
 done
 
-echo "ERROR: web container did not respond with HTTP 200 on http://127.0.0.1:${APP_PORT} within 30s." >&2
-docker compose -f "$COMPOSE_FILE" logs --tail=50 web || true
+echo "ERROR: web or imu container did not become ready within 30s." >&2
+docker compose -f "$COMPOSE_FILE" logs --tail=50 web imu || true
 exit 1

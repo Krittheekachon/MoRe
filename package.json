@@ -12,7 +12,10 @@
     "demo:seed": "node scripts/seed-demo.mjs",
     "demo": "node scripts/start-demo.mjs",
     "camera:test": "node scripts/start-camera-test.mjs",
-    "camera:test:https": "node scripts/start-camera-test.mjs --https"
+    "camera:test:https": "node scripts/start-camera-test.mjs --https",
+    "imu:dev": "node services/imu-acceptor/index.mjs",
+    "imu:mock": "node scripts/mock-imu-pi.mjs",
+    "imu:device": "node scripts/create-imu-device.mjs"
   },
   "dependencies": {
     "@fontsource/anuphan": "^5.3.1",
@@ -27,7 +30,8 @@
     "next": "16.3.8",
     "pg": "^8.23.1",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -36,6 +40,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/ws": "^8.18.2",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
     "prisma": "^7.10.0",
