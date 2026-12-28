@@ -47,14 +47,16 @@ jobs:
       - name: ESLint
         run: npm run lint
 
-      - name: Run pose and audio unit tests
+      - name: Run pose, audio, and IMU protocol unit tests
         run: |
           node scripts/test-pose-engines.mjs
+          node scripts/test-knee-flexion.mjs
           node scripts/test-pose-tracking.mjs
           node scripts/test-pose-smoothing.mjs
           node scripts/test-mock-readiness.mjs
           node scripts/test-chain-continuity.mjs
           node scripts/test-training-audio.mjs
+          node scripts/test-imu-protocol.mjs
 
       - name: Production build check
         run: npm run build
@@ -121,6 +123,19 @@ jobs:
             ${{ steps.meta.outputs.image }}:migrator-${{ steps.meta.outputs.image_tag }}
           cache-from: type=gha,scope=migrator
           cache-to: type=gha,scope=migrator,mode=max
+
+      - name: Build and push IMU WebSocket Acceptor image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: imu
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:imu-latest
+            ${{ steps.meta.outputs.image }}:imu-${{ steps.meta.outputs.image_tag }}
+          cache-from: type=gha,scope=imu
+          cache-to: type=gha,scope=imu,mode=max
 
   # ----------------------------------------------------------------------------
   # Stage 3: Deploy Immutable Docker Images to Ubuntu Server (Self-Hosted Runner)

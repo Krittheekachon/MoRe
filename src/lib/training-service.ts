@@ -9,6 +9,8 @@ import { mockDemoTemplateCode } from "./mock-plan";
 import { trainingDay } from "./training-calendar";
 import { routineNow } from "./routine-clock";
 import { routineProgress } from "./routine-progress";
+import { activeExerciseDefinitions } from "./pose/approved-criteria";
+import { effectivePlanCriteria } from "./plan-criteria";
 import type { DailyTraining, DailyTrainingItem, PatientTrainingPlan, TrainingExercise, TrainingHistory, TrainingTemplate } from "./training-types";
 
 const exerciseRelations = { module: true } as const;
@@ -18,7 +20,7 @@ const templateRelations = {
 } satisfies Prisma.RehabilitationTemplateInclude;
 const planRelations = {
   sourceTemplate: { select: { name_th: true, template_code: true } },
-  exercises: { orderBy: { id: "asc" }, include: { exercise: { include: exerciseRelations }, weekdays: true } },
+  exercises: { orderBy: { id: "asc" }, include: { exercise: { include: exerciseRelations }, weekdays: true, criteria: { include: { ranges: true } } } },
 } as const;
 type Template = Prisma.RehabilitationTemplateGetPayload<{ include: typeof templateRelations }>;
 type Plan = Prisma.RehabilitationPlanGetPayload<{ include: typeof planRelations }>;
@@ -50,7 +52,8 @@ function templateDTO(template: Template): TrainingTemplate {
 function planDTO(plan: Plan): PatientTrainingPlan {
   const current = plan.exercises.filter(item => item.effective_to === null);
   return { id: plan.id, code: plan.plan_code, templateCode: plan.sourceTemplate?.template_code ?? null, templateId: plan.source_template_id, name: plan.sourceTemplate?.name_th || plan.plan_code, startsAt: current.length ? new Date(Math.min(...current.map(item => item.effective_from.getTime()))).toISOString() : null,
-    items: plan.exercises.filter(item => item.effective_to === null).map(item => ({ id: item.id, exercise: exerciseDTO(item.exercise), side: item.selected_side, targetSets: item.target_sets, targetReps: item.target_reps_per_set, sessionsPerDay: item.sessions_per_day, schedule: item.schedule_type, weekdays: item.weekdays.map(day => day.weekday).sort(), instructions: item.instruction_override })) };
+    items: plan.exercises.filter(item => item.effective_to === null).map(item => ({ id: item.id, exercise: exerciseDTO(item.exercise), side: item.selected_side, targetSets: item.target_sets, targetReps: item.target_reps_per_set, sessionsPerDay: item.sessions_per_day, schedule: item.schedule_type, weekdays: item.weekdays.map(day => day.weekday).sort(), instructions: item.instruction_override,
+      ...(activeExerciseDefinitions[item.exercise.code] ? { criteria: effectivePlanCriteria(activeExerciseDefinitions[item.exercise.code], item.criteria?.ranges ?? [], item.criteria?.base_definition_version ?? activeExerciseDefinitions[item.exercise.code].definitionVersion) } : {}) })) };
 }
 
 async function lockPatient(tx: Prisma.TransactionClient, patientId: number) {

@@ -2,6 +2,52 @@
 // ผู้ป่วยหนึ่งคนมีรายการฝึกหนึ่งชุดต่อวันตามเวลาไทย; รายงานนับเฉพาะเซตที่กดบันทึก
 // อิงหัวข้อ 1.3 ของรายงานฉบับ 1 ตุลาคม 2569; เก็บผลรายรอบ ไม่เก็บข้อมูลรายเฟรมหรือวิดีโอการฝึก
 
+// Approved 2026-12-27: IMU WebSocket raw 6-sensor (6-axis accel+gyro) storage.
+// Raw frames are stored as ~1-second JSONB chunks rather than 1 row per sample.
+Table imu_devices {
+  id int [pk, increment]
+  device_code varchar(60) [not null, unique, note: 'รหัสอุปกรณ์ Raspberry Pi เช่น pi-imu-01']
+  label varchar(120) [not null, note: 'ชื่อเรียกอุปกรณ์สำหรับแสดงผล']
+  token_hash varchar(64) [not null, unique, note: 'ค่า SHA-256 ของ Device Bearer Token; ไม่เก็บ Token จริงในฐานข้อมูล']
+  is_active boolean [not null, default: true]
+  last_seen_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table imu_recordings {
+  id int [pk, increment]
+  device_id int [not null, ref: > imu_devices.id]
+  started_by_user_id int [ref: > users.id, note: 'ผู้ใช้ที่เริ่มบันทึก; ว่างได้กรณีบัญชี developer ระหว่างพัฒนา']
+  exercise_session_id int [ref: > exercise_sessions.id, note: 'เชื่อมกับรอบฝึกผู้ป่วยในอนาคต; เว้นว่างได้สำหรับการบันทึกทดสอบอิสระ']
+  status varchar(20) [not null, default: 'recording', note: 'recording=กำลังบันทึก, completed=บันทึกเสร็จสิ้น, aborted=หยุดไม่สมบูรณ์']
+  sample_rate_hz smallint [note: 'ความถี่สุ่มตัวอย่างที่ Pi แจ้ง เช่น 50 Hz']
+  sensor_map_json jsonb [not null, note: 'แผนที่ตำแหน่งเซนเซอร์ทั้ง 6 ตัวของรอบบันทึกนี้ เช่น [{"id":"imu_1","placement":"unassigned"}]']
+  notes text
+  started_at timestamptz [not null, default: `now()`]
+  ended_at timestamptz
+  frame_count int [not null, default: 0]
+  dropped_frames int [not null, default: 0]
+  indexes {
+    (device_id, started_at)
+    exercise_session_id
+  }
+}
+
+Table imu_raw_chunks {
+  id int [pk, increment]
+  recording_id int [not null, ref: > imu_recordings.id]
+  chunk_index int [not null, note: 'ลำดับก้อนข้อมูลเริ่มจาก 0 ในแต่ละรอบบันทึก']
+  started_ts_ms bigint [not null, note: 'เวลา tsMs ของเฟรมแรกในก้อนนี้จาก Raspberry Pi']
+  ended_ts_ms bigint [not null, note: 'เวลา tsMs ของเฟรมสุดท้ายในก้อนนี้จาก Raspberry Pi']
+  frame_count smallint [not null]
+  received_at timestamptz [not null, default: `now()`]
+  frames_json jsonb [not null, note: 'อาเรย์ข้อมูลดิบ 6 แกน (ax,ay,az,gx,gy,gz) ของเซนเซอร์สูงสุด 6 ตัวต่อเฟรม']
+  indexes {
+    (recording_id, chunk_index) [unique]
+  }
+}
+
 // Approved 2026-12-11: first observed successful patient login notification,
 // unique per patient/event; read state is per staff account (shared accounts share reads).
 Table notifications {
@@ -93,7 +139,7 @@ Table exercise_angle_metrics {
   landmark_c varchar(32) [note: 'เว้นว่างได้เมื่อวัดมุมเทียบกับแนวดิ่ง']
   reference_axis varchar(20) [note: 'แกนอ้างอิง เช่น vertical=แนวดิ่งสำหรับวัดลำตัว']
   is_primary boolean [not null, default: false]
-  definition_version smallint [not null, default: 1]
+  definition_version smallint [not null, default: 1, note: 'สำหรับ knee-left/right ของ seated-leg-raise และ demo-left/right ของ demo-knee-extension: v1=legacy included; v2=Knee Flexion 0=เหยียดตรง; ตรวจ landmarks และ metric_code ด้วย ไม่เดาจากรุ่นเพียงอย่างเดียว']
   indexes { (exercise_id, metric_code, definition_version) [unique] }
 }
 
@@ -182,6 +228,31 @@ Table plan_exercise_weekdays {
   indexes { (plan_exercise_id, weekday) [pk] }
 }
 
+// Per-patient angle criteria. Created with an immutable plan_exercises row; never updated in place.
+Table plan_exercise_criteria {
+  id int [pk, increment]
+  plan_exercise_id int [not null, unique, ref: > plan_exercises.id]
+  exercise_id int [not null, ref: > exercises.id]
+  base_definition_version smallint [not null, note: 'definition_version ของเกณฑ์ฐานที่ใช้ตอนสร้าง']
+  base_criteria_version smallint [not null, note: 'criteria_version ของเกณฑ์ฐานที่ใช้ตอนสร้าง']
+  created_by int [not null, ref: > users.id]
+  created_at timestamptz [not null]
+  note text
+  Note: 'เกณฑ์เฉพาะผู้ป่วยสำหรับรายการแผนหนึ่งรายการ; ไม่มี row = ใช้เกณฑ์ฐานของท่า; แก้เกณฑ์ = สร้างแผนรุ่นใหม่พร้อม row ใหม่'
+}
+
+// Only overridden phases are stored; missing phase/side falls back to the base definition.
+Table plan_exercise_criteria_ranges {
+  plan_criteria_id int [not null, ref: > plan_exercise_criteria.id]
+  source varchar(20) [not null, default: 'image-2d', note: 'image-2d=กล้อง; world-3d/imu อนาคต ห้ามเทียบค่าข้าม source']
+  side varchar(20) [not null, note: 'left | right']
+  phase varchar(30) [not null, note: 'start | departure | peak | return | torso']
+  min_value decimal(8,3)
+  max_value decimal(8,3)
+  indexes { (plan_criteria_id, source, side, phase) [pk] }
+  Note: 'departure ใช้ min_value อย่างเดียว; torso ใช้ min/max; เข่าอิง base_definition_version: v1=legacy included, v2=Knee Flexion 0=เหยียดตรง; torso คงมุมรวม; ไม่เขียนทับแถวเก่า'
+}
+
 Table rehabilitation_days {
   id int [pk, increment]
   patient_id int [not null, ref: > patient_profiles.patient_id]
@@ -258,6 +329,7 @@ Table repetitions {
   quality_score decimal(6,2)
   criteria_version smallint [not null]
   confidence decimal(4,3)
+  plan_criteria_id int [ref: > plan_exercise_criteria.id, note: 'NULL=เกณฑ์ฐาน; ชี้ชุดเกณฑ์เฉพาะผู้ป่วยที่ใช้กับ repetition นี้']
   indexes { (set_id, rep_number) [unique] }
   Note: 'นับหนึ่งครั้งเมื่อเคลื่อนออกแล้วกลับจุดเริ่ม แม้ทำไม่ถูกเกณฑ์; ระหว่างทำและหยุดพักเก็บผลชั่วคราวไว้สำหรับทำต่อ; ปุ่มหยุดไม่ล้างผลและยังไม่นับเป็นเซตที่บันทึก; เมื่อกดบันทึกเซตจึงเขียนผลทุกครั้งพร้อมกัน; ออกหรือเริ่มใหม่ทิ้งผลที่ยังไม่บันทึก' 
 }
@@ -267,9 +339,9 @@ Table repetition_metrics {
   repetition_id int [not null, ref: > repetitions.id]
   metric_id int [not null, ref: > exercise_angle_metrics.id]
   start_angle_deg decimal(7,2)
-  peak_angle_deg decimal(7,2) [not null]
+  peak_angle_deg decimal(7,2) [not null, note: 'ค่าที่จุดเคลื่อนไหวสุดของรอบ; knee metric v2 ท่าเหยียดใช้ค่าต่ำสุดของ flexion ไม่ใช่ค่าสูงสุด; v1 คงข้อมูลเดิม']
   end_angle_deg decimal(7,2)
-  angular_excursion_deg decimal(7,2) [note: 'ช่วงการเคลื่อนไหวของมุม คำนวณจากมุมเริ่มและมุมสูงสุดตามเกณฑ์ที่ตกลง']
+  angular_excursion_deg decimal(7,2) [note: 'ช่วงเริ่มถึงเหยียดสุด: knee metric v2 ใช้ start_angle_deg - peak_angle_deg; ไม่ใช่ค่าสูงสุดตลอดทุกเฟรม; ไม่แก้ข้อมูลเก่า']
   duration_ms int
   selected_side varchar(20)
   indexes { (repetition_id, metric_id) [unique] }
@@ -302,7 +374,7 @@ Table repetition_checkpoint_results {
 // 8. คะแนนหมวดคำนวณจากคะแนนท่าที่บันทึกแล้วในหมวดเดียวกัน; ต้องกำหนดสูตรและรุ่นสูตรก่อนใช้
 // 9. จำนวนเซต/ครั้ง/ความถี่ต้องเป็นบวก, weekday อยู่ใน 1–7, confidence อยู่ใน 0–1
 // 10. effective_to ต้องมากกว่า effective_from และแผนรุ่นเดียวกันต้องไม่ซ้อนช่วงเวลาของรายการฝึกเดิม
-// 11. ไม่เพิ่มข้อมูล IMU หรือแบบประเมินทั่วไปจนกว่าจะระบุชนิดข้อมูลและวิธีใช้งานชัดเจน
+// 11. ข้อมูล IMU ระยะแรกเก็บเฉพาะอุปกรณ์ รอบบันทึก และก้อนข้อมูลดิบ 6 แกน (imu_devices, imu_recordings, imu_raw_chunks) ตามการอนุมัติ 2026-12-27; ยังไม่เพิ่มสูตรคำนวณองศาหรือคะแนน IMU จนกว่าจะกำหนดเกณฑ์ชัดเจน
 
 // ขอบเขตการเก็บข้อมูลฉบับนี้
 // - ไม่มีตารางไฟล์ท่าทางดิบ เพราะหัวข้อ 1.3 ล่าสุดไม่มีฟังก์ชันบันทึก Raw Time-Series

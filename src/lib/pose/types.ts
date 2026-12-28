@@ -13,6 +13,8 @@ export type PreparationCriteria = {
 export type PoseCriteria = {
   exerciseCode: string;
   engine?: "angle-return";
+  /** Missing on legacy definitions (included angle); version 2 knee metrics use flexion. */
+  angleConvention?: "included" | "knee-flexion";
   metricId: number;
   definitionVersion: number;
   criteriaVersion: number;
@@ -21,6 +23,7 @@ export type PoseCriteria = {
   start: Range;
   returned?: Range;
   preparation?: PreparationCriteria;
+  /** Legacy name: >= for increasing included angles, <= for knee-extension flexion. */
   departureMin: number;
   correctPeak: Range;
   stableMs: number;
@@ -29,6 +32,8 @@ export type PoseCriteria = {
   maxGapMs: number;
   minVisibility: number;
   checkpointIds: { start: number; peak: number; returned: number };
+  /** Per-patient plan criteria row that supplied angle overrides, when present. */
+  planCriteriaId?: number;
 };
 export type CompletedRep = { startedAt: number; completedAt: number; startAngle: number; peakAngle: number; endAngle: number; confidence: number };
 export type SaveSetInput = { side: Side; metricId: number; definitionVersion: number; criteriaVersion: number; elapsedSeconds: number; repetitions: CompletedRep[]; baseReps?: number };

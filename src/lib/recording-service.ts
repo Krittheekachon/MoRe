@@ -53,17 +53,22 @@ async function criteriaFor(tx: Prisma.TransactionClient, daily: Daily, side: Sid
   const criteria =
     provider(daily.exercise.code, side) ||
     (provider === defaultProvider
-      ? (await resolveExerciseCriteria(daily.exercise.code, daily.exercise_id, side, tx)) ||
+      ? (await resolveExerciseCriteria(daily.exercise.code, daily.exercise_id, side, tx, daily.plan_exercise_id)) ||
         (await demoCriteria(daily.day.patient_id, daily.exercise_id, side))
       : undefined);
   if (!criteria || criteria.exerciseCode !== daily.exercise.code || !daily.exercise.supports_side_selection) throw unavailable();
   const metric = await tx.exerciseAngleMetric.findFirst({ where: { id: criteria.metricId, exercise_id: daily.exercise_id, is_primary: true, definition_version: criteria.definitionVersion } });
   if (!metric || metric.reference_axis !== null || criteria.landmarks.some(index => !Number.isInteger(index) || index < 0 || index >= poseLandmarkNames.length) || [metric.landmark_a, metric.landmark_b, metric.landmark_c].some((name, i) => name !== poseLandmarkNames[criteria.landmarks[i]])) throw unavailable();
+  const planRanges = criteria.planCriteriaId
+    ? await tx.planExerciseCriteriaRange.findMany({ where: { plan_criteria_id: criteria.planCriteriaId, side, source: "image-2d" } })
+    : [];
+  const overriddenPhases = new Set(planRanges.map(range => range.phase));
   const checks = await tx.exerciseCheckpoint.findMany({ where: { id: { in: Object.values(criteria.checkpointIds) }, exercise_id: daily.exercise_id, metric_id: metric.id, criteria_version: criteria.criteriaVersion } });
   for (const [phase, id] of Object.entries(criteria.checkpointIds)) {
     const checkpoint = checks.find(check => check.id === id);
     const range = phase === "peak" ? criteria.correctPeak : phase === "returned" ? criteria.returned ?? criteria.start : criteria.start;
-    if (!checkpoint || checkpoint.phase !== (phase === "returned" ? "return" : phase) || Number(checkpoint.min_value) !== range.min || Number(checkpoint.max_value) !== range.max || checkpoint.min_value === null || checkpoint.max_value === null) throw unavailable();
+    const mappedPhase = phase === "returned" ? "return" : phase;
+    if (!checkpoint || checkpoint.phase !== mappedPhase || checkpoint.min_value === null || checkpoint.max_value === null || (!overriddenPhases.has(mappedPhase) && (Number(checkpoint.min_value) !== range.min || Number(checkpoint.max_value) !== range.max))) throw unavailable();
   }
   if (new Set(Object.values(criteria.checkpointIds)).size !== 3 || !poseEngine(criteria).validCriteria(criteria)) throw unavailable();
   return criteria;
@@ -83,7 +88,7 @@ async function ownedSet(tx: Prisma.TransactionClient, patientId: number, setId: 
 function restoredReps(set: Awaited<ReturnType<typeof ownedSet>>, metricId: number): CompletedRep[] {
   return set.repetitions.map(rep => {
     const metric = rep.metrics.find(metric => metric.metric_id === metricId);
-    if (!metric) throw new AccountError("Saved metrics unavailable", 409);
+    if (!metric) throw new AccountError("เซตเดิมใช้คำนิยามมุมรุ่นก่อน เก็บผลเดิมไว้แล้ว กรุณาติดต่อทีมรักษาก่อนทำต่อด้วยนิยามใหม่", 409);
     return { startedAt: rep.started_at.getTime(), completedAt: rep.completed_at.getTime(),
       startAngle: Number(metric.start_angle_deg), peakAngle: Number(metric.peak_angle_deg),
       endAngle: Number(metric.end_angle_deg), confidence: Number(rep.confidence) };
@@ -186,6 +191,7 @@ export function createRecordingService(provider: Provider = defaultProvider) {
       const samePrefix = reps.length >= persisted && set.repetitions.every((old, index) => {
         const rep = reps[index]; const metric = old.metrics.find(item => item.metric_id === criteria.metricId);
         return old.selected_side === side && old.criteria_version === criteria.criteriaVersion
+          && old.plan_criteria_id === (criteria.planCriteriaId ?? null)
           && old.started_at.getTime() === rep.startedAt && old.completed_at.getTime() === rep.completedAt
           && Number(old.confidence) === Number(rep.confidence.toFixed(3)) && metric
           && Number(metric.start_angle_deg) === Number(rep.startAngle.toFixed(2))
@@ -204,8 +210,8 @@ export function createRecordingService(provider: Provider = defaultProvider) {
           const peak = Number(rep.peakAngle.toFixed(2));
           const correct = poseEngine(criteria).correct({ ...rep, peakAngle: peak }, criteria);
           await tx.repetition.create({ data: {
-            set_id: setId, rep_number: index + 1, started_at: new Date(rep.startedAt), completed_at: new Date(rep.completedAt), selected_side: side, is_correct: correct, criteria_version: criteria.criteriaVersion, confidence: Number(rep.confidence.toFixed(3)),
-            metrics: { create: { metric_id: criteria.metricId, start_angle_deg: Number(rep.startAngle.toFixed(2)), peak_angle_deg: peak, end_angle_deg: Number(rep.endAngle.toFixed(2)), duration_ms: rep.completedAt - rep.startedAt, selected_side: side } },
+            set_id: setId, rep_number: index + 1, started_at: new Date(rep.startedAt), completed_at: new Date(rep.completedAt), selected_side: side, is_correct: correct, criteria_version: criteria.criteriaVersion, confidence: Number(rep.confidence.toFixed(3)), plan_criteria_id: criteria.planCriteriaId ?? null,
+            metrics: { create: { metric_id: criteria.metricId, start_angle_deg: Number(rep.startAngle.toFixed(2)), peak_angle_deg: peak, end_angle_deg: Number(rep.endAngle.toFixed(2)), ...(criteria.angleConvention === "knee-flexion" ? { angular_excursion_deg: Number((rep.startAngle - rep.peakAngle).toFixed(2)) } : {}), duration_ms: rep.completedAt - rep.startedAt, selected_side: side } },
             checkpointResults: { create: Object.entries(criteria.checkpointIds).map(([phase, checkpointId]) => ({ checkpoint_id: checkpointId, passed: phase === "peak" ? correct : true, observed_value: Number((phase === "start" ? rep.startAngle : phase === "peak" ? rep.peakAngle : rep.endAngle).toFixed(3)) })) },
           } });
         }

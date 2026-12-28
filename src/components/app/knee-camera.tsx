@@ -9,6 +9,7 @@ import { KneeAudio, selectedAnkleUnclear } from "@/lib/audio/knee-audio";
 import { SavedSetSummary, savedSetDialogClass } from "./saved-set-summary";
 import { LogoutButton } from "./logout-button";
 import { KneeExerciseInstructions } from "./knee-exercise-guide";
+import { SkeletonColorGuide, SkeletonColorLegend } from "./skeleton-color-guide";
 import { type DailyTrainingItem } from "@/lib/training-types";
 import { poseEngine, type RepetitionCounter } from "@/lib/pose/engines/registry";
 import { drawPoseOverlay } from "@/lib/pose/draw-overlay";
@@ -19,7 +20,8 @@ import { PoseTrackingQuality, PoseLandmarkSmoother } from "@/lib/pose/tracking-q
 import { KneePreparation, type PreparationResult, type PreparationDebug } from "@/lib/pose/exercises/knee-preparation";
 import { refreshMockCameraPolicy, cameraCriteriaSignature } from "@/lib/pose/camera-test-adapter";
 import { PreparationCountdown } from "@/lib/pose/preparation-countdown";
-import { jointAngle } from "@/lib/pose/cycle";
+import { jointAngle, measurementAngle } from "@/lib/pose/cycle";
+import { isKneeFlexion } from "@/lib/pose/knee-angle";
 import type { PoseFeedback } from "@/lib/pose/feedback-types";
 import { openPoseRuntime, type PoseFrame, type PoseRuntime } from "@/lib/pose/runtime";
 import type { PoseCriteria, RecordingSlot, SavedSet, SaveSetInput, Side } from "@/lib/pose/types";
@@ -255,11 +257,11 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       if (audioSupported && !sound.paused) {
         if (!selectedAnkleUnclear(result.points, definition)) sound.player.cancel("ankle");
         if (counting && !feedbackAllowed) sound.guidance(!trusted && result.points.length ? "จุดวัดไม่ชัด" : view?.message ?? "", !result.points.length, selectedAnkleUnclear(result.points, definition));
-        if (counting) sound.movement(counter.repetitions.length, counter.movement.phase === "moving", feedbackAllowed && trusted, angle, definition.correctPeak.min, result.at);
+        if (counting) sound.movement(counter.repetitions.length, counter.movement.phase === "moving", feedbackAllowed && trusted, angle, isKneeFlexion(definition) ? definition.correctPeak.max : definition.correctPeak.min, result.at, isKneeFlexion(definition));
       }
       if (developer && refreshView) setDebugView({ preparation: preparation.current?.gate.debug ?? null, counter: counter.debug,
         lastCompleted: lastCompleted ? { peak: Number(lastCompleted.peakAngle.toFixed(2)), correct: engine.correct({ ...lastCompleted, peakAngle: Number(lastCompleted.peakAngle.toFixed(2)) }, definition) } : null,
-        rawKnee: jointAngle(result.points, definition, result.width, result.height),
+        rawKnee: measurementAngle(result.points, definition, result.width, result.height),
         rawTorso: definition.preparation ? jointAngle(result.points, { ...definition, landmarks: [definition.preparation.shoulder, definition.landmarks[0], definition.landmarks[1]] }, result.width, result.height) : null,
         filteredKnee: view?.knee ?? angle, filteredTorso: view?.torso ?? null, trusted });
     }
@@ -276,7 +278,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       const context = output.getContext("2d");
       if (context) {
         const focus = definition?.preparation ? [definition.preparation.shoulder, ...definition.landmarks, definition.preparation.heel, definition.preparation.foot] : undefined;
-        drawPoseOverlay(context, (!developer || developerOverlay.current.skeleton) && trusted ? displayPoints : [], output.width, output.height, feedbackStatus, focus);
+        // Patient view reuses the gray palette for every non-target state; engine feedback is unchanged.
+        const displayStatus = developer || feedbackStatus === "target-reached" ? feedbackStatus : "tracking-lost";
+        drawPoseOverlay(context, (!developer || developerOverlay.current.skeleton) && trusted ? displayPoints : [], output.width, output.height, displayStatus, focus);
         if (developer && developerOverlay.current.angles && definition && trusted) {
           context.save(); context.strokeStyle = "#fbbf24"; context.lineWidth = 4;
           const chains = [definition.landmarks, ...(definition.preparation ? [[definition.preparation.shoulder, definition.landmarks[0], definition.landmarks[1]]] : [])];
@@ -303,7 +307,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
           const imageTop = rect ? rect.top + (rect.height - output.height * scale) / 2 : 0;
           const safeArea = { top: Math.max(0, header ? (header.bottom - imageTop) / scale : 0), bottom: Math.min(output.height, card ? (card.top - imageTop) / scale : output.height) };
           const shown = framePreparation;
-          if (!developer || developerOverlay.current.angles) drawMeasurementLabels(context, displayPoints, output.width, output.height, definition, trusted, shown, !(cycle.current?.movement.phase === "moving"), safeArea, inspectRequired && !confirmedChain.current);
+          if (developer && developerOverlay.current.angles) drawMeasurementLabels(context, displayPoints, output.width, output.height, definition, trusted, shown, !(cycle.current?.movement.phase === "moving"), safeArea, inspectRequired && !confirmedChain.current);
           if (refreshView || shown?.knee === null || shown?.torso === null) {
             setPreparationView(previous => previous?.message === shown?.message && previous?.ready === shown?.ready && previous?.countdownRemaining === shown?.countdownRemaining && previous?.knee === shown?.knee && previous?.torso === shown?.torso ? previous : shown);
             lastViewAt.current = result.at;
@@ -427,7 +431,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
     const current = cycle.current;
     const job = simulationGeneration.current;
     try {
-      for (const angle of [90, 90, 90, 125, 150, 150, 90, 90, 90]) {
+      const startAngle = (criteria.current.start.min + criteria.current.start.max) / 2;
+      const targetAngle = (criteria.current.correctPeak.min + criteria.current.correctPeak.max) / 2;
+      for (const angle of [startAngle, startAngle, startAngle, targetAngle, targetAngle, targetAngle, startAngle, startAngle, startAngle]) {
         if (!mounted.current || !active.current || cycle.current !== current || job !== simulationGeneration.current) break;
         current.sample(angle, Date.now(), 1);
         const count = current.repetitions.length; setReps(count);
@@ -519,7 +525,7 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
         <aside className="pose-chain-check" aria-label="ตรวจท่าเตรียมอัตโนมัติ">
           <div className="pose-chain-pill-row">
             <span className="pose-chain-pill-text">
-              {running ? preparationView?.message || "กำลังตรวจท่าเตรียม · ให้เห็นสะโพก เข่า ข้อเท้า" : "กดเริ่ม แล้วนั่งเข้าท่าเตรียม"}
+              {running ? (preparationView?.message && !developer && preparationView.message.includes("°") ? "นั่งบนเก้าอี้ให้มั่นคง หลังตรง และไม่โยกลำตัว" : preparationView?.message) || "กำลังตรวจท่าเตรียม · ให้เห็นสะโพก เข่า ข้อเท้า" : "กดเริ่ม แล้วนั่งเข้าท่าเตรียม"}
             </span>
             <div className="pose-chain-pill-actions">
               <button
@@ -642,9 +648,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
           <p>Raw เข่า {debugView?.rawKnee?.toFixed(3) ?? "ไม่มีข้อมูล"}° / ลำตัว {debugView?.rawTorso?.toFixed(3) ?? "ไม่มีข้อมูล"}° · Filtered ที่ engine ใช้ {debugView?.filteredKnee?.toFixed(3) ?? "ไม่มีข้อมูล"}° / {debugView?.filteredTorso?.toFixed(3) ?? "ไม่มีข้อมูล"}°</p>
           <p>หน้าจอปัดเศษเพื่อแสดงผลเท่านั้น ตรวจและนับจาก filtered แบบไม่ปัดเศษ รวมขอบ min/max</p>
           {debugView?.preparation?.checks.map(check => <p key={check.name}>{check.name}: {check.passed ? "ผ่าน" : "ไม่ผ่าน"} · {check.value?.toFixed(3) ?? "ไม่มีข้อมูล"}{check.min !== undefined ? ` / ≥${check.min}` : ""}{check.max !== undefined ? ` และ ≤${check.max}` : ""}</p>)}
-          <p>รอบที่จบล่าสุด: {debugView?.lastCompleted ? `มุมสูงสุด ${debugView.lastCompleted.peak.toFixed(2)}° · ${debugView.lastCompleted.correct ? "ถูก" : "ไม่ถูก"} / เป้าหมาย ${definition.correctPeak.min}–${definition.correctPeak.max}°` : "ยังไม่มีรอบที่จบ ต้องเหยียดแล้วกลับครบก่อน"}</p>
+          <p>รอบที่จบล่าสุด: {debugView?.lastCompleted ? `มุม ณ จุดเหยียดสุด ${debugView.lastCompleted.peak.toFixed(2)}° · ${debugView.lastCompleted.correct ? "ถูก" : "ไม่ถูก"} / เป้าหมาย ${definition.correctPeak.min}–${definition.correctPeak.max}°` : "ยังไม่มีรอบที่จบ ต้องเหยียดแล้วกลับครบก่อน"}</p>
           <p>Blockers: {debugView?.preparation?.blockers.join(" · ") || "ไม่มี"} · นับถอยหลัง {preparationView?.countdownRemaining ?? "ไม่มีข้อมูล"}</p>
-          <p>เกณฑ์รุ่น {definition.criteriaVersion} · เข่า {currentAngle?.toFixed(1) ?? "ไม่มีข้อมูล"}° / เริ่ม {definition.start.min}–{definition.start.max}° · ออก ≥{definition.departureMin}° · กลับ {(definition.returned ?? definition.start).min}–{(definition.returned ?? definition.start).max}°</p>
+          <p>เกณฑ์รุ่น {definition.criteriaVersion} · เข่า {currentAngle?.toFixed(1) ?? "ไม่มีข้อมูล"}° / เริ่ม {definition.start.min}–{definition.start.max}° · ออก {isKneeFlexion(definition) ? "≤" : "≥"}{definition.departureMin}° · กลับ {(definition.returned ?? definition.start).min}–{(definition.returned ?? definition.start).max}°</p>
           <p>ลำตัว {preparationView?.torso?.toFixed(1) ?? "ไม่มีข้อมูล"}° / {definition.preparation?.torsoThigh.min}–{definition.preparation?.torsoThigh.max}° · visibility ≥{definition.minVisibility}</p>
           <p>สถานะ: {!debugView?.preparation?.locked ? "รอจัดท่า" : debugView.counter?.state} · ท่าเตรียมนิ่ง {debugView?.preparation ? Math.round(debugView.preparation.stableMs) : "ไม่มีข้อมูล"}/{debugView?.preparation?.requiredMs ?? 400} ms · รอบนิ่ง {debugView?.counter ? Math.round(debugView.counter.stableMs) : "ไม่มีข้อมูล"}/{debugView?.counter?.requiredMs ?? definition.stableMs} ms</p>
           <p>ทิศทางข้างที่เลือก: {debugView?.preparation?.orientation ?? "ยังตรวจไม่ได้"} · ล็อกข้าง: {debugView?.preparation?.locked ? "ใช่" : "ยังไม่ยืนยัน"}</p>
@@ -666,8 +672,9 @@ export function PoseCamera({ assignment, approvalAvailable, demo = false, camera
       </>
       )}
       </section>
+    {!developer && <SkeletonColorGuide />}
     <dialog ref={confirmation} className="app-dialog" aria-labelledby="pose-discard-title" onCancel={() => setPendingDiscard(null)}><h2 id="pose-discard-title">{pendingDiscard === "exit" ? "ออกโดยไม่บันทึกเซต?" : "รีเซ็ตเซตนี้?"}</h2><p>ผลเซตที่ยังไม่บันทึกจะถูกทิ้ง ผลเซตที่บันทึกแล้วคงเดิม</p><div className="action-row"><button autoFocus className="command" onClick={() => setPendingDiscard(null)}>ยกเลิก</button><button className="command primary" onClick={() => { const exit = pendingDiscard === "exit"; setPendingDiscard(null); discard(exit, true); }}>ยืนยัน</button></div></dialog>
-    <dialog ref={details} className="app-dialog pose-details-dialog" aria-labelledby="pose-details-title"><h2 id="pose-details-title">{assignment.exercise.name}</h2>{kneePoseSupported ? <div className="exercise-guide-page"><KneeExerciseInstructions targetSets={assignment.targetSets} targetReps={assignment.targetReps} /></div> : <><p>{assignment.instructions}</p><p>{assignment.exercise.tutorial}</p></>}<button type="button" className="command" onClick={() => details.current?.close()}>ปิดรายละเอียด</button></dialog>
+    <dialog ref={details} className="app-dialog pose-details-dialog" aria-labelledby="pose-details-title"><h2 id="pose-details-title">{assignment.exercise.name}</h2>{!developer && <section aria-labelledby="pose-color-details-title"><h3 id="pose-color-details-title">ความหมายของสีโครงร่าง</h3><SkeletonColorLegend /></section>}{kneePoseSupported ? <div className="exercise-guide-page"><KneeExerciseInstructions targetSets={assignment.targetSets} targetReps={assignment.targetReps} /></div> : <><p>{assignment.instructions}</p><p>{assignment.exercise.tutorial}</p></>}<button type="button" className="command" onClick={() => details.current?.close()}>ปิดรายละเอียด</button></dialog>
     <dialog ref={dialog} className={`app-dialog ${savedSetDialogClass}`} aria-labelledby="saved-set-title" onClose={() => { summaryOpen.current = false; }} onCancel={event => { event.preventDefault(); if (summary?.dayCompleted) { dialog.current?.close(); router.push("/patient"); } else if (summary?.exerciseCompleted) { dialog.current?.close(); router.push("/patient/exercises"); } else continueAfterSave(); }}><SavedSetSummary summary={summary} targetReps={assignment.targetReps} targetSets={assignment.targetSets} onContinue={continueAfterSave} onProgress={viewProgress} /></dialog>
   </div>;
 }

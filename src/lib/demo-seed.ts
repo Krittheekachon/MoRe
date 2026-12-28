@@ -6,7 +6,7 @@ import { prisma } from "./prisma";
 import { encryptNationalId, hashPassword, nationalIdLookup } from "./account-security";
 import { demoDoctorLoginName, demoExerciseCode } from "./demo-policy";
 import { mockDemoTemplateCode } from "./mock-plan";
-import { cameraKneeExtension, legacyV2CameraKneeExtension, legacyV3CameraKneeExtension, legacyV4CameraKneeExtension, legacyV5CameraKneeExtension, legacyV6CameraKneeExtension } from "./pose/exercises/camera-knee-extension";
+import { medicalCameraKneeExtension, cameraKneeExtension, legacyV2CameraKneeExtension, legacyV3CameraKneeExtension, legacyV4CameraKneeExtension, legacyV5CameraKneeExtension, legacyV6CameraKneeExtension } from "./pose/exercises/camera-knee-extension";
 
 type Credentials = { doctor: { loginName: string; password: string }; patients: { nationalId: string; password: string; hn: string; name: string }[] };
 export async function seedDemo() {
@@ -67,6 +67,14 @@ export async function seedDemo() {
           await tx.exerciseCheckpoint.upsert({ where: { exercise_id_code_criteria_version: { exercise_id: exercise.id, code: `demo-${side}-${phase}`, criteria_version: mockDefinition.criteriaVersion } }, update: {}, create: { exercise_id: exercise.id, metric_id: metric.id, code: `demo-${side}-${phase}`, criteria_version: mockDefinition.criteriaVersion, phase, min_value: range.min, max_value: range.max, feedback_code: "demo_only", instruction_th: "Camera mock only; not clinical" } });
         }
       }
+      for (const side of ["left", "right"] as const) {
+        const metric = await tx.exerciseAngleMetric.upsert({ where: { exercise_id_metric_code_definition_version: { exercise_id: exercise.id, metric_code: `demo-${side}`, definition_version: 2 } }, update: {}, create: { exercise_id: exercise.id, metric_code: `demo-${side}`, definition_version: 2, label_th: `DEMO ${side} Knee Flexion (0° = straight)`, landmark_a: `${side.toUpperCase()}_HIP`, landmark_b: `${side.toUpperCase()}_KNEE`, landmark_c: `${side.toUpperCase()}_ANKLE`, is_primary: true } });
+        for (const phase of ["start", "peak", "return"] as const) {
+          const definition = medicalCameraKneeExtension;
+          const range = phase === "peak" ? definition.correctPeak : phase === "return" ? definition.returned ?? definition.start : definition.start;
+          await tx.exerciseCheckpoint.upsert({ where: { exercise_id_code_criteria_version: { exercise_id: exercise.id, code: `demo-${side}-${phase}`, criteria_version: definition.criteriaVersion } }, update: {}, create: { exercise_id: exercise.id, metric_id: metric.id, code: `demo-${side}-${phase}`, criteria_version: definition.criteriaVersion, phase, min_value: range.min, max_value: range.max, feedback_code: "demo_only", instruction_th: "Synthetic Knee Flexion; 0 = full extension" } });
+        }
+      }
       for (const [index, side] of ["left", "right"].entries()) {
         stage = "templates";
         const code = `DEMO-KNEE-${index + 1}`;
@@ -97,7 +105,7 @@ export async function seedDemo() {
           exercises: { create: { exercise_id: exercise.id, selected_side: "left", target_sets: 2, target_reps_per_set: 3, effective_from: started, effective_to: ended, configured_by: doctor.id, version_number: 1, instruction_override: "DEMO ประวัติสังเคราะห์จาก seed ไม่ใช่กล้องหรือผลคนไข้จริง" } } }, include: { exercises: true } });
         const day = await tx.rehabilitationDay.upsert({ where: { patient_id_local_date: { patient_id: patient.id, local_date: date } }, update: {}, create: { patient_id: patient.id, local_date: date, is_closed: true, started_at: started, last_activity_at: ended } });
         const daily = await tx.dailyExercise.create({ data: { rehabilitation_day_id: day.id, plan_exercise_id: plan.exercises[0].id, exercise_id: exercise.id, selected_side: "left", target_sets: 2, target_reps_per_set: 3, status: "in_progress", started_at: started } });
-        const metric = await tx.exerciseAngleMetric.findFirstOrThrow({ where: { exercise_id: exercise.id, metric_code: "demo-left" }, include: { checkpoints: true } });
+        const metric = await tx.exerciseAngleMetric.findFirstOrThrow({ where: { exercise_id: exercise.id, metric_code: "demo-left", definition_version: 1 }, include: { checkpoints: true } });
         await tx.exerciseSession.create({ data: { daily_exercise_id: daily.id, started_at: started, ended_at: ended, status: "completed", sets: { create: { set_number: 1, target_reps: 3, status: "saved", started_at: started, saved_at: ended, elapsed_seconds: 5,
           repetitions: { create: [145, 155].map((peak, rep) => ({ rep_number: rep + 1, started_at: new Date(started.getTime() + rep * 2000), completed_at: new Date(started.getTime() + rep * 2000 + 1000), selected_side: "left", is_correct: true, feedback_code: "demo_seed", criteria_version: 1, confidence: 1,
             metrics: { create: { metric_id: metric.id, start_angle_deg: 90, peak_angle_deg: peak, end_angle_deg: 90, duration_ms: 1000, selected_side: "left" } },

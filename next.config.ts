@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   env: process.env.NODE_ENV === "development" ? {
     NEXT_PUBLIC_NAV_DEBUG_BUILD_ID: `nav-debug-v1/dev-config-${new Date().toISOString()}`,
   } : {},
-  distDir: process.env.MORE_DEMO_MODE === "1" ? ".next-demo" : ".next",
+  distDir: process.env.MORE_IMU_SANDBOX === "1" ? ".next-demo/imu-sandbox" : process.env.MORE_DEMO_MODE === "1" ? ".next-demo" : ".next",
   ...(process.env.NEXT_OUTPUT_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   devIndicators: false,
   allowedDevOrigins: ["127.0.0.1", ...localAddresses],

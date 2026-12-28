@@ -202,7 +202,7 @@ for (const side of ["left", "right"]) {
  }
  const {seatedLegRaise,legacyV1SeatedLegRaise}=await jiti.import(path.resolve("src/lib/pose/exercises/seated-leg-raise.ts"));
  check(legacyV1SeatedLegRaise.criteriaVersion,1);check(legacyV1SeatedLegRaise.preparationBySide[side].torsoThigh,{min:80,max:115});
- check(seatedLegRaise.criteriaVersion,2);check(seatedLegRaise.preparationBySide[side].torsoThigh,{min:80,max:130});
+ check(seatedLegRaise.criteriaVersion,3);check(seatedLegRaise.preparationBySide[side].torsoThigh,{min:80,max:130});
  check(criteria(side).criteriaVersion,4);
 }
 console.log(JSON.stringify({readinessChecks:checks,physicalCameraTested:false}));

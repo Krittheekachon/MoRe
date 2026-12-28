@@ -244,6 +244,7 @@ function DoctorExerciseAngleChart({
     bottom = Math.max(0, mid - 15);
     top = Math.min(180, mid + 15);
   }
+  if (["seated-leg-raise", "demo-knee-extension"].includes(sess.code)) bottom = 0;
 
   const step = Math.max(10, Math.ceil((top - bottom) / 4 / 5) * 5);
   const yTicks: number[] = [];
@@ -286,7 +287,9 @@ function DoctorExerciseAngleChart({
     .filter(Boolean) as Array<{ x: number; y: number; val: number; p: (typeof repPoints)[0] }>;
 
   return (
-    <div className="doctor-session-angle-chart" aria-label={`กราฟมุมองศา ${displayName}`}>
+    <div className="doctor-session-angle-chart" aria-label={`กราฟมุมงอเข่า ${displayName}`}>
+      <p className="muted">มุมงอเข่า (Knee Flexion): 0° = เหยียดตรง · ค่ายิ่งมากยิ่งงอมาก ไม่ได้หมายถึงเหยียดได้ดีกว่า · ค่ารายครั้งคือมุม ณ จุดเหยียดสุด</p>
+      {sess.angleWarning && <p className="notice">{sess.angleWarning}</p>}
       <div className="chart-header">
         <div className="chart-header-info">
           <h4>
@@ -357,7 +360,7 @@ function DoctorExerciseAngleChart({
             <strong className="stat-val max">{sessionMax !== null ? `${sessionMax}°` : "-"}</strong>
           </div>
           <div className="stat-item">
-            <span className="stat-label">ช่วงมุมที่ทำได้</span>
+            <span className="stat-label">ช่วงค่าที่จุดเหยียดสุด</span>
             <strong className="stat-val">
               {sessionMin !== null && sessionMax !== null ? `${sessionMin}° – ${sessionMax}°` : "-"}
             </strong>
@@ -889,8 +892,9 @@ export function DoctorPatientSessionDetailView({
                                             <th scope="col">ครั้งที่</th>
                                             <th scope="col">ข้าง</th>
                                             <th scope="col">มุมเริ่ม</th>
-                                            <th scope="col">มุมสูงสุด (Peak)</th>
+                                            <th scope="col">มุม ณ จุดเหยียดสุด</th>
                                             <th scope="col">มุมจบ</th>
+                                            <th scope="col">ช่วงเคลื่อนไหว (เริ่ม–เหยียดสุด)</th>
                                             <th scope="col">ผลประเมิน form</th>
                                           </tr>
                                         </thead>
@@ -904,6 +908,7 @@ export function DoctorPatientSessionDetailView({
                                                 <td>{m?.start !== null && m?.start !== undefined ? `${m.start.toFixed(1)}°` : "-"}</td>
                                                 <td><strong>{m ? `${m.peak.toFixed(1)}°` : "-"}</strong></td>
                                                 <td>{m?.end !== null && m?.end !== undefined ? `${m.end.toFixed(1)}°` : "-"}</td>
+                                                <td>{m?.excursion !== null && m?.excursion !== undefined ? `${m.excursion.toFixed(1)}°` : "-"}</td>
                                                 <td>
                                                   {rep.correct ? (
                                                     <span
