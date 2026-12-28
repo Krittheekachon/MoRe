@@ -4,7 +4,7 @@ import { createJiti } from "jiti";
 const jiti = createJiti(import.meta.url);
 const { PoseLandmarkSmoother, PoseTrackingQuality } = await jiti.import(path.resolve("src/lib/pose/tracking-quality.ts"));
 const { cameraTestCriteria } = await jiti.import(path.resolve("src/lib/pose/camera-test-adapter.ts"));
-const { RepetitionCycle, jointAngle } = await jiti.import(path.resolve("src/lib/pose/cycle.ts"));
+const { RepetitionCycle, measurementAngle } = await jiti.import(path.resolve("src/lib/pose/cycle.ts"));
 let checks=0; function check(v,e) { assert.deepEqual(v,e); checks++; }
 const point=(x,y,z=0)=>({x,y,z,visibility:1,presence:1});
 const ema=new PoseLandmarkSmoother();
@@ -40,7 +40,7 @@ for (const side of ["left","right"]) for (const dt of [100,200]) {
     const trusted=guard.update(raw,c,at);
     if(!trusted) {filter.reset();counter.sample(null,at,0);return;}
     const points=filter.update(raw,at,c.minVisibility);
-    const measured=jointAngle(points,c,640,640); angles.push(measured);
+    const measured=measurementAngle(points,c,640,640); angles.push(measured);
     counter.sample(measured,at,1);
   }
   for(let i=0;i<10;i++)step(85+(i%2?.4:-.4));
@@ -48,8 +48,8 @@ for (const side of ["left","right"]) for (const dt of [100,200]) {
   for(const a of [89,90,91,89,90,91,89,85,85])step(a);
   check(counter.repetitions.length,0);
   for(const a of [120,140,165,165,165,165,140,120,85,85,85,85])step(a);
-  check(counter.repetitions.length,1); check(counter.repetitions[0].peakAngle>=160,true);
-  check(counter.repetitions[0].peakAngle<=170,true);
+  check(counter.repetitions.length,1); check(counter.repetitions[0].peakAngle>=10,true);
+  check(counter.repetitions[0].peakAngle<=20,true);
   // Pause discards draft; filter/guard reset, no connection across resume.
   step(120); step(140); step(165);
   counter.interrupt();filter.reset();guard.reset();

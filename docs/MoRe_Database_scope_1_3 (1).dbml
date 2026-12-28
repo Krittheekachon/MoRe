@@ -139,7 +139,7 @@ Table exercise_angle_metrics {
   landmark_c varchar(32) [note: 'เว้นว่างได้เมื่อวัดมุมเทียบกับแนวดิ่ง']
   reference_axis varchar(20) [note: 'แกนอ้างอิง เช่น vertical=แนวดิ่งสำหรับวัดลำตัว']
   is_primary boolean [not null, default: false]
-  definition_version smallint [not null, default: 1]
+  definition_version smallint [not null, default: 1, note: 'สำหรับ knee-left/right ของ seated-leg-raise และ demo-left/right ของ demo-knee-extension: v1=legacy included; v2=Knee Flexion 0=เหยียดตรง; ตรวจ landmarks และ metric_code ด้วย ไม่เดาจากรุ่นเพียงอย่างเดียว']
   indexes { (exercise_id, metric_code, definition_version) [unique] }
 }
 
@@ -228,6 +228,31 @@ Table plan_exercise_weekdays {
   indexes { (plan_exercise_id, weekday) [pk] }
 }
 
+// Per-patient angle criteria. Created with an immutable plan_exercises row; never updated in place.
+Table plan_exercise_criteria {
+  id int [pk, increment]
+  plan_exercise_id int [not null, unique, ref: > plan_exercises.id]
+  exercise_id int [not null, ref: > exercises.id]
+  base_definition_version smallint [not null, note: 'definition_version ของเกณฑ์ฐานที่ใช้ตอนสร้าง']
+  base_criteria_version smallint [not null, note: 'criteria_version ของเกณฑ์ฐานที่ใช้ตอนสร้าง']
+  created_by int [not null, ref: > users.id]
+  created_at timestamptz [not null]
+  note text
+  Note: 'เกณฑ์เฉพาะผู้ป่วยสำหรับรายการแผนหนึ่งรายการ; ไม่มี row = ใช้เกณฑ์ฐานของท่า; แก้เกณฑ์ = สร้างแผนรุ่นใหม่พร้อม row ใหม่'
+}
+
+// Only overridden phases are stored; missing phase/side falls back to the base definition.
+Table plan_exercise_criteria_ranges {
+  plan_criteria_id int [not null, ref: > plan_exercise_criteria.id]
+  source varchar(20) [not null, default: 'image-2d', note: 'image-2d=กล้อง; world-3d/imu อนาคต ห้ามเทียบค่าข้าม source']
+  side varchar(20) [not null, note: 'left | right']
+  phase varchar(30) [not null, note: 'start | departure | peak | return | torso']
+  min_value decimal(8,3)
+  max_value decimal(8,3)
+  indexes { (plan_criteria_id, source, side, phase) [pk] }
+  Note: 'departure ใช้ min_value อย่างเดียว; torso ใช้ min/max; เข่าอิง base_definition_version: v1=legacy included, v2=Knee Flexion 0=เหยียดตรง; torso คงมุมรวม; ไม่เขียนทับแถวเก่า'
+}
+
 Table rehabilitation_days {
   id int [pk, increment]
   patient_id int [not null, ref: > patient_profiles.patient_id]
@@ -304,6 +329,7 @@ Table repetitions {
   quality_score decimal(6,2)
   criteria_version smallint [not null]
   confidence decimal(4,3)
+  plan_criteria_id int [ref: > plan_exercise_criteria.id, note: 'NULL=เกณฑ์ฐาน; ชี้ชุดเกณฑ์เฉพาะผู้ป่วยที่ใช้กับ repetition นี้']
   indexes { (set_id, rep_number) [unique] }
   Note: 'นับหนึ่งครั้งเมื่อเคลื่อนออกแล้วกลับจุดเริ่ม แม้ทำไม่ถูกเกณฑ์; ระหว่างทำและหยุดพักเก็บผลชั่วคราวไว้สำหรับทำต่อ; ปุ่มหยุดไม่ล้างผลและยังไม่นับเป็นเซตที่บันทึก; เมื่อกดบันทึกเซตจึงเขียนผลทุกครั้งพร้อมกัน; ออกหรือเริ่มใหม่ทิ้งผลที่ยังไม่บันทึก' 
 }
@@ -313,9 +339,9 @@ Table repetition_metrics {
   repetition_id int [not null, ref: > repetitions.id]
   metric_id int [not null, ref: > exercise_angle_metrics.id]
   start_angle_deg decimal(7,2)
-  peak_angle_deg decimal(7,2) [not null]
+  peak_angle_deg decimal(7,2) [not null, note: 'ค่าที่จุดเคลื่อนไหวสุดของรอบ; knee metric v2 ท่าเหยียดใช้ค่าต่ำสุดของ flexion ไม่ใช่ค่าสูงสุด; v1 คงข้อมูลเดิม']
   end_angle_deg decimal(7,2)
-  angular_excursion_deg decimal(7,2) [note: 'ช่วงการเคลื่อนไหวของมุม คำนวณจากมุมเริ่มและมุมสูงสุดตามเกณฑ์ที่ตกลง']
+  angular_excursion_deg decimal(7,2) [note: 'ช่วงเริ่มถึงเหยียดสุด: knee metric v2 ใช้ start_angle_deg - peak_angle_deg; ไม่ใช่ค่าสูงสุดตลอดทุกเฟรม; ไม่แก้ข้อมูลเก่า']
   duration_ms int
   selected_side varchar(20)
   indexes { (repetition_id, metric_id) [unique] }

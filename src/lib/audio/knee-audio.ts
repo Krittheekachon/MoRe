@@ -71,13 +71,15 @@ export class KneeAudio {
     if (!event) { this.player.cancelGuidance(); return; }
     void this.player.play(event);
   }
-  movement(reps: number, moving: boolean, allowed: boolean, angle: number | null, targetMin: number, at: number) {
+  movement(reps: number, moving: boolean, allowed: boolean, angle: number | null, targetMin: number, at: number, flexion = false) {
     if (reps > this.reps) { this.reps = reps; this.lowering = false; this.encouraged = false; this.encouragementAt = null; void this.player.play(reps, 5); }
-    const lowering = angle !== null && this.lastAngle !== null && angle < this.lastAngle - audioConfig.loweringDelta;
-    this.lastAngle = !moving || angle === null ? null : Math.max(this.lastAngle ?? angle, angle);
+    const lowering = angle !== null && this.lastAngle !== null && (flexion ? angle > this.lastAngle + audioConfig.loweringDelta : angle < this.lastAngle - audioConfig.loweringDelta);
+    this.lastAngle = !moving || angle === null ? null : flexion ? Math.min(this.lastAngle ?? angle, angle) : Math.max(this.lastAngle ?? angle, angle);
     if (!moving) { this.lowering = false; this.encouraged = false; }
     if (lowering && moving) this.lowering = true;
-    if (!moving || !allowed || angle === null || angle >= targetMin || angle < audioConfig.encouragementAngle.min || angle > audioConfig.encouragementAngle.max || this.lowering) {
+    const encourageMin = flexion ? 180 - audioConfig.encouragementAngle.max : audioConfig.encouragementAngle.min;
+    const encourageMax = flexion ? 180 - audioConfig.encouragementAngle.min : audioConfig.encouragementAngle.max;
+    if (!moving || !allowed || angle === null || (flexion ? angle <= targetMin : angle >= targetMin) || angle < encourageMin || angle > encourageMax || this.lowering) {
       this.encouragementAt = null; this.player.cancel("encourage"); return;
     }
     this.encouragementAt ??= at;

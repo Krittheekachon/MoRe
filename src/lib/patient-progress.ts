@@ -5,6 +5,7 @@ import { readDailyTraining } from "./training-service";
 import { routineProgress } from "./routine-progress";
 import { isMockPlan } from "./mock-plan";
 import { AccountError } from "./account-validation";
+import { historicalKneeAngle, kneeMetricConvention } from "./pose/knee-angle";
 
 export async function readPatientProgress(patientId: number, dailyId?: number) {
   const today = await readDailyTraining(patientId);
@@ -21,8 +22,11 @@ export async function readPatientProgress(patientId: number, dailyId?: number) {
       for (const rep of set.repetitions) for (const m of rep.metrics) {
         if (!m.metric.is_primary) continue;
         const key = `${m.metric_id}:${m.metric.definition_version}:${m.selected_side}`;
-        const angle = angles.get(key) ?? { label: m.metric.label_th, values: [] };
-        angle.values.push(Number(m.peak_angle_deg)); angles.set(key, angle);
+        const convention = kneeMetricConvention(item.exercise.code, m.metric);
+        const value = historicalKneeAngle(Number(m.peak_angle_deg), convention);
+        if (value === null) continue;
+        const angle = angles.get(key) ?? { label: convention === "other-joint" ? m.metric.label_th : `มุมงอเข่า ${m.selected_side === "right" ? "ขวา" : "ซ้าย"} (0° = เหยียดตรง)`, values: [] };
+        angle.values.push(value); angles.set(key, angle);
       }
       return { id: set.id, sessionId: session.id, side, count: set.repetitions.length, correct: set.repetitions.filter(r => r.is_correct).length, target: set.target_reps, elapsed: set.elapsed_seconds,
         angles: [...angles.entries()].map(([key, a]) => ({ key, label: a.label, values: a.values })) };

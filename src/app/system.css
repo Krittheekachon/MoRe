@@ -4882,3 +4882,38 @@ html[data-theme="dark"] .doctor-session-angle-chart .line-max {
 @media (max-width: 359px) {
   .doctor-app .app-brand .more-logo__word { display: none; }
 }
+
+/* Doctor patient-plan angle criteria editor (2026-12-25) */
+.doctor-criteria { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--ui-line); }
+.doctor-criteria-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.doctor-criteria-head h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 700; line-height: 1.4; }
+.doctor-criteria-head p { margin: 4px 0 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
+.doctor-criteria-info { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-surface); color: var(--ui-primary-dark); font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.doctor-criteria-info:hover { background: var(--ui-primary-soft); border-color: var(--ui-primary); }
+.doctor-criteria-info:focus-visible { outline: 3px solid var(--ui-blue); outline-offset: 2px; }
+.doctor-criteria-note { margin: 12px 0 0; padding: 12px 14px; border-left: 3px solid var(--ui-blue); border-radius: 0 8px 8px 0; background: var(--ui-blue-soft); color: var(--ink); font-size: 0.875rem; line-height: 1.65; }
+.doctor-criteria-note strong { font-weight: 700; }
+.doctor-criteria-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.doctor-criteria-list > li { overflow: hidden; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface); }
+.doctor-criteria-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 16px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.doctor-criteria-toggle:hover { background: var(--ui-soft); }
+.doctor-criteria-toggle:focus-visible { outline: 3px solid var(--ui-blue); outline-offset: -3px; }
+.doctor-criteria-toggle strong { display: block; font-size: 0.9375rem; font-weight: 600; line-height: 1.45; }
+.doctor-criteria-toggle small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
+.doctor-criteria-panel { padding: 4px 16px 16px; border-top: 1px solid var(--ui-line-soft); background: var(--ui-soft); }
+.doctor-criteria-sides { display: inline-flex; gap: 4px; margin-top: 12px; padding: 4px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-surface); }
+.doctor-criteria-sides button { min-height: 40px; padding: 6px 14px; border-radius: 8px; color: var(--muted); font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.doctor-criteria-sides button[aria-pressed="true"] { color: var(--ui-primary-dark); background: var(--ui-primary-soft); }
+.doctor-criteria-sides button:focus-visible { outline: 3px solid var(--ui-blue); outline-offset: 2px; }
+.doctor-criteria-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; }
+.doctor-criteria-fields label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.45; }
+.doctor-criteria-fields input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-surface); color: var(--ink); font: inherit; font-size: 1rem; }
+.doctor-criteria-fields input:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.doctor-criteria-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.doctor-criteria-help { margin: 12px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.6; }
+.doctor-criteria-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.doctor-criteria-status { margin: 12px 0 0; color: var(--ui-primary-dark); font-size: 0.875rem; font-weight: 600; line-height: 1.5; }
+@media (max-width: 640px) {
+  .doctor-criteria-fields { grid-template-columns: 1fr; }
+  .doctor-criteria-actions .command { flex: 1 1 auto; }
+}

@@ -96,6 +96,23 @@ async function seed() {
           );
           syncedCheckpoints++;
         }
+        // Additive medical version. Never rewrite legacy metrics/checkpoints/results.
+        const medical = await client.query(
+          `INSERT INTO exercise_angle_metrics (exercise_id, metric_code, label_th, landmark_a, landmark_b, landmark_c, reference_axis, is_primary, definition_version)
+           VALUES ($1,$2,$3,$4,$5,$6,NULL,true,2) ON CONFLICT (exercise_id,metric_code,definition_version) DO NOTHING RETURNING id`,
+          [seatedId, metricCode, side === "left" ? "มุมงอเข่าซ้าย (0° = เหยียดตรง)" : "มุมงอเข่าขวา (0° = เหยียดตรง)", `${upper}_HIP`, `${upper}_KNEE`, `${upper}_ANKLE`],
+        );
+        const medicalId = medical.rows[0]?.id ?? (await client.query("SELECT id FROM exercise_angle_metrics WHERE exercise_id=$1 AND metric_code=$2 AND definition_version=2", [seatedId, metricCode])).rows[0].id;
+        for (const spec of seatedLegRaisePhases) {
+          await client.query(
+            `INSERT INTO exercise_checkpoints (exercise_id,metric_id,code,phase,min_value,max_value,feedback_code,instruction_th,weight,criteria_version)
+             VALUES ($1,$2,$3,$4,$5,$6,'seated_leg_raise_flexion_v3','มุมงอเข่า: เหยียดตรง = 0°',1,3)
+             ON CONFLICT (exercise_id,code,criteria_version) DO NOTHING`,
+            [seatedId, medicalId, `knee-${side}-${spec.phase}`, spec.phase, 180 - spec.max, 180 - spec.min],
+          );
+          syncedCheckpoints++;
+        }
+        syncedMetrics++;
       }
     }
 

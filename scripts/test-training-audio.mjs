@@ -35,6 +35,9 @@ for(const angle of [139,151]){adapter.reset(0);events.length=0;adapter.movement(
 for(const angle of [140,150]){adapter.reset(0);events.length=0;adapter.movement(0,true,true,angle,160,0);adapter.movement(0,true,true,angle,160,2000);check(events[0]==="encourage");}
 adapter.movement(0,false,true,90,160,2100);adapter.movement(0,true,true,145,160,2200);adapter.movement(0,true,true,145,160,4200);check(events.length===2);
 adapter.reset(0);events.length=0;adapter.movement(0,true,true,145,160,0);adapter.movement(0,true,true,130,160,100);adapter.movement(0,true,true,130,160,2200);check(events.length===0);
+for(const angle of [30,35,40]){adapter.reset(0);events.length=0;adapter.movement(0,true,true,angle,25,0,true);adapter.movement(0,true,true,angle,25,2000,true);check(events[0]==="encourage");}
+adapter.reset(0);events.length=0;adapter.movement(0,true,true,35,25,0,true);adapter.movement(0,true,true,50,25,100,true);adapter.movement(0,true,true,50,25,2200,true);check(events.length===0);
+adapter.reset(0);events.length=0;adapter.movement(0,true,true,25,25,0,true);adapter.movement(0,true,true,25,25,2200,true);check(events.length===0);
 adapter.reset();events.length=0;adapter.updatePreparation(true,performance.now(),1000);adapter.updatePreparation(false,performance.now(),1000);await new Promise(resolve=>setTimeout(resolve,10));check(!adapter.ready);check(!events.includes("whistle"));
 // Lose preparation specifically while the spoken 5 is in flight.
 let releaseFive; const canceledEvents=[];

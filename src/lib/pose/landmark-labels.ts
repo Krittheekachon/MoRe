@@ -2,7 +2,7 @@ import { pointConfidence } from "./cycle";
 import type { PoseCriteria, PosePoint } from "./types";
 import { poseOverlayConfig as config } from "./overlay-config";
 import type { PreparationResult } from "./exercises/knee-preparation";
-import { jointAngle } from "./cycle";
+import { jointAngle, measurementAngle } from "./cycle";
 
 const names = ["จมูก", "ตาซ้ายด้านใน", "ตาซ้าย", "ตาซ้ายด้านนอก", "ตาขวาด้านใน", "ตาขวา", "ตาขวาด้านนอก", "หูซ้าย", "หูขวา", "ปากซ้าย", "ปากขวา", "ไหล่ซ้าย", "ไหล่ขวา", "ศอกซ้าย", "ศอกขวา", "ข้อมือซ้าย", "ข้อมือขวา", "นิ้วก้อยซ้าย", "นิ้วก้อยขวา", "นิ้วชี้ซ้าย", "นิ้วชี้ขวา", "นิ้วโป้งซ้าย", "นิ้วโป้งขวา", "สะโพกซ้าย", "สะโพกขวา", "เข่าซ้าย", "เข่าขวา", "ข้อเท้าซ้าย", "ข้อเท้าขวา", "ส้นเท้าซ้าย", "ส้นเท้าขวา", "ปลายเท้าซ้าย", "ปลายเท้าขวา"];
 export function landmarkLabel(index: number) { return names[index] ?? `Landmark ${index}`; }
@@ -25,7 +25,7 @@ export function drawMeasurementLabels(context: CanvasRenderingContext2D, points:
     if (!point || ![point.x, point.y].every(Number.isFinite) || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || label.confidence < criteria.minVisibility) continue;
     let text = `${label.name}${trusted ? "" : " · รอนิ่ง"}`;
     if (!inspectChain && criteria.preparation && label.index === criteria.landmarks[1]) {
-      const angle = preparation?.knee == null ? null : jointAngle(points, criteria, width, height);
+      const angle = preparation?.knee == null ? null : measurementAngle(points, criteria, width, height);
       text = `เข่า ${angle === null ? "—" : Math.round(angle) + "°"}${trusted ? "" : " · รอนิ่ง"}`;
     }
     if (!inspectChain && criteria.preparation && label.index === criteria.landmarks[0]) {

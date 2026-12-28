@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { prisma } from "./prisma";
 import type { PoseCriteria, Side } from "./pose/types";
 import { cameraTestCriteria } from "./pose/camera-test-adapter";
-import { cameraKneeExtension } from "./pose/exercises/camera-knee-extension";
+import { medicalCameraKneeExtension as cameraKneeExtension } from "./pose/exercises/camera-knee-extension";
 
 export const demoExerciseCode = "demo-knee-extension";
 export const demoDoctorLoginName = "doctor";
@@ -36,8 +36,8 @@ export async function demoCriteria(patientId: number, exerciseId: number, side: 
     const manifest = await demoManifest();
     if (manifest?.exerciseId !== exerciseId) return;
   }
-  const version = cameraTestEnabled() ? cameraKneeExtension.criteriaVersion : 1;
-  const metric = await prisma.exerciseAngleMetric.findFirst({ where: { exercise_id: exerciseId, metric_code: `demo-${side}`, definition_version: 1 }, include: { checkpoints: { where: { criteria_version: version } } } });
+  const version = cameraKneeExtension.criteriaVersion;
+  const metric = await prisma.exerciseAngleMetric.findFirst({ where: { exercise_id: exerciseId, metric_code: `demo-${side}`, definition_version: cameraKneeExtension.definitionVersion }, include: { checkpoints: { where: { criteria_version: version } } } });
   if (!metric) return;
   const start = metric.checkpoints.find(item => item.phase === "start");
   const peak = metric.checkpoints.find(item => item.phase === "peak");

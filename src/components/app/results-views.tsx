@@ -9,7 +9,7 @@ function groups(session: ResultSession) {
   const metrics = new Map<string, { label: string; values: number[] }>();
   for (const set of session.sets) for (const rep of set.repetitions) for (const metric of rep.metrics) {
     const key = `${metric.metricId}:${metric.side}`;
-    const group = metrics.get(key) || { label: `${metric.label} (${metric.side || "-"})`, values: [] };
+    const group = metrics.get(key) || { label: `${metric.label} (${metric.side || "-"}) · นิยามเก็บ v${metric.definitionVersion}`, values: [] };
     group.values.push(metric.peak); metrics.set(key, group);
   }
   return [...metrics.values()];
@@ -47,6 +47,7 @@ export function ResultsHistory({ sessions, routines = [], base = "/patient", dat
             <article className="exercise-row" key={session.id}>
               <div>
                 <h2>{session.exercise} {session.isMock && <MockBadge />}</h2>
+                {session.angleWarning && <p className="notice">{session.angleWarning}</p>}
                 {session.isMock && <p>{session.sourceTemplate?.name} · ผล Mock สำหรับทดสอบระบบ</p>}
                 <p>
                   {session.date} · {session.sets.length} เซต · ทำได้จริง {actualCount} ครั้ง (ถูกต้องตาม form {correctCount} ครั้ง)
@@ -80,6 +81,8 @@ export function ResultDetail({ session, back }: { session: ResultSession; back: 
   return (
     <>
       <PageHeading title={session.exercise} subtitle={session.date} back={back} />
+      {session.angleWarning && <p className="notice">{session.angleWarning}</p>}
+      {["seated-leg-raise", "demo-knee-extension"].includes(session.code) && <p className="muted">มุมงอเข่า: 0° = เหยียดตรง · ค่ายิ่งมากยิ่งงอมาก · ค่าที่จุดเหยียดสุดคือค่าต่ำสุดระหว่างเหยียด</p>}
       {session.isMock && <p className="notice"><MockBadge /> {session.sourceTemplate?.name} · {session.sourceTemplate?.code} · รุ่น {session.sourceTemplate?.version} · ผลทดสอบระบบ ไม่ใช่ผลจากแผนรักษาที่หมอยืนยัน</p>}
       {session.code.startsWith("demo-") && <p className="notice">DEMO สังเคราะห์ · ไม่ใช่ผลประเมินทางคลินิก</p>}
 
@@ -137,8 +140,9 @@ export function ResultDetail({ session, back }: { session: ResultSession; back: 
                       <th>ข้าง</th>
                       <th>ตัวชี้วัด</th>
                       <th>เริ่ม</th>
-                      <th>สูงสุด</th>
+                      <th>เหยียดสุด (มุมงอ)</th>
                       <th>กลับ</th>
+                      <th>ช่วงเคลื่อนไหว (เริ่ม–เหยียดสุด)</th>
                       <th>เกณฑ์ form</th>
                       <th>จุดตรวจ</th>
                     </tr>
@@ -155,6 +159,7 @@ export function ResultDetail({ session, back }: { session: ResultSession; back: 
                           <td>{metric.start?.toFixed(2) ?? "-"}°</td>
                           <td>{metric.peak.toFixed(2)}°</td>
                           <td>{metric.end?.toFixed(2) ?? "-"}°</td>
+                          <td>{metric.excursion?.toFixed(2) ?? "-"}°</td>
                           <td>
                             <span className={rep.correct ? "form-passed-badge" : "form-failed-badge"}>
                               {rep.correct ? "✓ ถูกต้องตาม form" : "✗ นอกเกณฑ์ form"}

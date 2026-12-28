@@ -50,6 +50,7 @@ jobs:
       - name: Run pose, audio, and IMU protocol unit tests
         run: |
           node scripts/test-pose-engines.mjs
+          node scripts/test-knee-flexion.mjs
           node scripts/test-pose-tracking.mjs
           node scripts/test-pose-smoothing.mjs
           node scripts/test-mock-readiness.mjs

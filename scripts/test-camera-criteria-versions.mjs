@@ -11,7 +11,7 @@ const { prisma } = await j.import(path.resolve("src/lib/prisma.ts"));
 const { resolveExerciseCriteria } = await j.import(path.resolve("src/lib/pose/approved-criteria.ts"));
 const { cameraTestCriteria } = await j.import(path.resolve("src/lib/pose/camera-test-adapter.ts"));
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const oldWhere = { NOT: { OR: [{ exercise: { code: "demo-knee-extension" }, criteria_version: 8 }, { exercise: { code: "seated-leg-raise" }, criteria_version: 2 }] } };
+const oldWhere = { NOT: { OR: [{ exercise: { code: "demo-knee-extension" }, criteria_version: 9 }, { exercise: { code: "seated-leg-raise" }, criteria_version: 3 }] } };
 let checks = 0;
 const check = (a,b,label) => { assert.deepEqual(a,b,label); checks++; };
 try {
@@ -26,10 +26,10 @@ try {
  const real = await prisma.exercise.findUniqueOrThrow({ where: { code: "seated-leg-raise" } });
  for(const side of ["left","right"]) {
   const criteria = await resolveExerciseCriteria(real.code,real.id,side);
-  check(criteria?.criteriaVersion,2,"real active version");
+  check(criteria?.criteriaVersion,3,"real active version");
   check(criteria?.preparation.torsoThigh,{min:80,max:130},"real active torso");
-  const metric = await prisma.exerciseAngleMetric.findFirstOrThrow({ where: { exercise: { code: "demo-knee-extension" }, metric_code: `demo-${side}`, definition_version: 1 }, include: { checkpoints: { where: { criteria_version: 8 } } } });
-  check(metric.checkpoints.length,3,"mock v8 checkpoints");
+  const metric = await prisma.exerciseAngleMetric.findFirstOrThrow({ where: { exercise: { code: "demo-knee-extension" }, metric_code: `demo-${side}`, definition_version: 2 }, include: { checkpoints: { where: { criteria_version: 9 } } } });
+  check(metric.checkpoints.length,3,"mock v9 checkpoints");
   const ids = Object.fromEntries(metric.checkpoints.map(c=>[c.phase === "return" ? "returned" : c.phase,c.id]));
   check(cameraTestCriteria("demo-knee-extension",side,metric.id,ids).preparation.torsoThigh,{min:80,max:130},"mock active torso");
  }

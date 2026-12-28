@@ -26,6 +26,7 @@ model User {
   templates           RehabilitationTemplate[]
   createdPlans        RehabilitationPlan[]
   configuredExercises PlanExercise[]
+  createdPlanCriteria PlanExerciseCriteria[]
   notificationReads NotificationRead[]
   imuRecordings     ImuRecording[]
 
@@ -114,6 +115,7 @@ model Exercise {
   checkpoints       ExerciseCheckpoint[]
   templateExercises TemplateExercise[]
   planExercises     PlanExercise[]
+  planCriteria      PlanExerciseCriteria[]
   dailyExercises    DailyExercise[]
 
   @@map("exercises")
@@ -247,9 +249,44 @@ model PlanExercise {
   configuredBy           User                  @relation(fields: [configured_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   weekdays               PlanExerciseWeekday[]
   dailyExercises         DailyExercise[]
+  criteria               PlanExerciseCriteria?
 
   @@unique([plan_id, exercise_id, version_number])
   @@map("plan_exercises")
+}
+
+// Per-patient angle ranges, versioned with the immutable plan_exercises row.
+model PlanExerciseCriteria {
+  id                      Int      @id @default(autoincrement()) @db.Integer
+  plan_exercise_id        Int      @unique @db.Integer
+  exercise_id             Int      @db.Integer
+  base_definition_version Int      @db.SmallInt
+  base_criteria_version   Int      @db.SmallInt
+  created_by              Int      @db.Integer
+  created_at              DateTime @db.Timestamptz(6)
+  note                    String?  @db.Text
+
+  planExercise PlanExercise             @relation(fields: [plan_exercise_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  exercise     Exercise                 @relation(fields: [exercise_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator      User                     @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ranges       PlanExerciseCriteriaRange[]
+  repetitions  Repetition[]
+
+  @@map("plan_exercise_criteria")
+}
+
+model PlanExerciseCriteriaRange {
+  plan_criteria_id Int             @db.Integer
+  source           String          @default("image-2d") @db.VarChar(20)
+  side             String          @db.VarChar(20)
+  phase            String          @db.VarChar(30)
+  min_value        Decimal?        @db.Decimal(8, 3)
+  max_value        Decimal?        @db.Decimal(8, 3)
+
+  planCriteria PlanExerciseCriteria @relation(fields: [plan_criteria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([plan_criteria_id, source, side, phase])
+  @@map("plan_exercise_criteria_ranges")
 }
 
 model PlanExerciseWeekday {
@@ -360,8 +397,10 @@ model Repetition {
   quality_score    Decimal? @db.Decimal(6, 2)
   criteria_version Int      @db.SmallInt
   confidence       Decimal? @db.Decimal(4, 3)
+  plan_criteria_id Int?     @db.Integer
 
   set               ExerciseSet                  @relation(fields: [set_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  planCriteria      PlanExerciseCriteria?        @relation(fields: [plan_criteria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   metrics           RepetitionMetric[]
   checkpointResults RepetitionCheckpointResult[]
 

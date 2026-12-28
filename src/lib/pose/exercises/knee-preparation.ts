@@ -1,4 +1,5 @@
-import { jointAngle, pointConfidence } from "../cycle";
+import { jointAngle, measurementAngle, pointConfidence } from "../cycle";
+import { isKneeFlexion } from "../knee-angle";
 import type { PoseCriteria, PosePoint } from "../types";
 import type { MovementSnapshot } from "../feedback-types";
 import { StableWindow } from "../stable-window";
@@ -34,7 +35,7 @@ export class KneePreparation {
     const focus = config.postureGuidanceOnly || config.singleSideOrientation ? [hipIndex, kneeIndex, ankleIndex] : [config.shoulder, hipIndex, kneeIndex, ankleIndex];
     const visible = (index: number) => { const p = points[index]; return !!p && [p.x,p.y,p.z].every(Number.isFinite) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && pointConfidence(p) >= criteria.minVisibility; };
     const reliable = trusted && focus.every(visible) && criteria.coordinates === "image-2d" && width > 0 && height > 0;
-    const knee = reliable ? jointAngle(points, criteria, width, height) : null;
+    const knee = reliable ? measurementAngle(points, criteria, width, height) : null;
     const torso = reliable && visible(config.shoulder) ? jointAngle(points, { ...criteria, landmarks: [config.shoulder, hipIndex, kneeIndex] }, width, height) : null;
     const torsoFailed = !!config.maintainTorsoRange && (torso === null || torso < config.torsoThigh.min || torso > config.torsoThigh.max);
     let problem = "";
@@ -116,7 +117,7 @@ export class KneePreparation {
     if (!ready) this.debug.blockers.push("รอความนิ่งท่าเตรียม");
     if (ready && config.lockOrientation) this.orientationLocked = true;
     this.debug.stableMs = Math.min(stableElapsed, config.stableMs); this.debug.locked = this.orientationLocked; this.debug.reason = ready ? "ท่าเตรียมผ่าน" : "กำลังสะสมเฉพาะเวลาที่ข้อมูลผ่าน";
-    if (movement.phase === "moving" && knee! >= criteria.correctPeak.min) this.returning = true;
+    if (movement.phase === "moving" && (isKneeFlexion(criteria) ? knee! <= criteria.correctPeak.max : knee! >= criteria.correctPeak.min)) this.returning = true;
     const message = !ready ? "รอท่าเตรียมนิ่ง" : movement.phase !== "moving" ? "ท่าเตรียมผ่าน · พร้อมเริ่ม" : this.returning ? "ค่อย ๆ กลับสู่ท่าเริ่มต้น" : "ค่อย ๆ เหยียดขา";
     return { allowed: ready, interrupt: false, message: this.guidance(message, at, config.guidanceStableMs, false), knee, torso, ready };
   }

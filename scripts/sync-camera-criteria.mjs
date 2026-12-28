@@ -4,7 +4,7 @@ import { createJiti } from "jiti";
 dotenv.config({ quiet: true });
 const jiti = createJiti(import.meta.url, { alias: { "@": path.resolve("src"), "server-only": path.resolve("node_modules/next/dist/compiled/server-only/empty.js") } });
 const { prisma } = await jiti.import(path.resolve("src/lib/prisma.ts"));
-const { cameraKneeExtension } = await jiti.import(path.resolve("src/lib/pose/exercises/camera-knee-extension.ts"));
+const { medicalCameraKneeExtension: cameraKneeExtension } = await jiti.import(path.resolve("src/lib/pose/exercises/camera-knee-extension.ts"));
 const { seatedLegRaise } = await jiti.import(path.resolve("src/lib/pose/exercises/seated-leg-raise.ts"));
 try {
  const summaries = [];

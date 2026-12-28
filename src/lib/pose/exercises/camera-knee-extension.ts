@@ -1,4 +1,5 @@
 import type { ExerciseDefinition } from "../exercise-definition";
+import { flexionDefinition } from "../knee-angle";
 
 // Engineering fixture only; independent of the teammate's real exercise.
 // Keep DB checkpoint ranges/versions synchronized when editing thresholds.
@@ -70,3 +71,6 @@ export const cameraKneeExtension: ExerciseDefinition = {
     right: { ...legacyV7CameraKneeExtension.preparationBySide!.right, torsoThigh: { min: 80, max: 130 } },
   },
 };
+
+// Current runtime: version 2 geometry, version 9 criteria. v1–v8 remain immutable.
+export const medicalCameraKneeExtension = flexionDefinition(cameraKneeExtension, 9);

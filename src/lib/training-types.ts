@@ -2,10 +2,25 @@ export type TrainingExercise = {
   id: number; code: string; name: string; english: string; module: number; moduleName?: string;
   view: string | null; supportsSide: boolean; tutorial: string | null;
 };
+export type PlanCriteriaValues = {
+  start: { min: number; max: number };
+  departureMin: number;
+  peak: { min: number; max: number };
+  returned: { min: number; max: number };
+  torso: { min: number; max: number };
+};
+export type PlanCriteriaSideView = PlanCriteriaValues & {
+  side: "left" | "right";
+  overridden: string[];
+  /** Exercise default before any patient-specific override. */
+  base: PlanCriteriaValues;
+};
 export type TrainingItem = {
   id: number; exercise: TrainingExercise; side: string | null; targetSets: number;
   targetReps: number; sessionsPerDay: number; schedule: string; weekdays: number[];
   instructions: string | null;
+  /** Effective knee-flexion criteria (0 = full extension); torso remains an included angle. */
+  criteria?: PlanCriteriaSideView[];
 };
 export type TrainingTemplate = {
   id: number; code: string; name: string; description: string | null; version: number; items: TrainingItem[];

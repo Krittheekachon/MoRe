@@ -6,6 +6,7 @@ import { Plus, Save, Pencil, Search, ArrowRight, ChevronUp, ChevronDown, Clipboa
 import { PageHeading, EmptyState } from "./shell";
 import type { staffPatientData, staffTemplates, staffCatalog } from "@/lib/doctor-service";
 import { ResultsHistory } from "./results-views";
+import { DoctorPlanCriteriaEditor } from "./doctor-plan-criteria";
 import { requestId as newRequestId } from "@/lib/request-id";
 
 async function submit(url: string, method: string, body: unknown) {
@@ -371,6 +372,8 @@ export function DoctorPatientConnected({ data, templates, planOnly = false }: { 
         ) : (
           <p className="muted" style={{ padding: "16px 0" }}>ยังไม่มีแผนการฝึกที่เปิดใช้งาน</p>
         )}
+
+        {data.plan && <DoctorPlanCriteriaEditor patientId={profile.patient_id} items={data.plan.items} />}
 
         <div className="doctor-plan-assign-box">
           <h3 className="doctor-plan-assign-title">มอบหมายแผนการฝึกกลาง</h3>

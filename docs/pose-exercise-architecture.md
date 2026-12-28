@@ -1,5 +1,7 @@
 # Config และ logic รายท่า
 
+2026-12-28 Knee ROM: current `angle-return` criteria may explicitly declare `angleConvention: "knee-flexion"`. Generic `jointAngle` remains included geometry for torso/legacy; `measurementAngle` converts only knee definitions. Flexion extension departs downward (`<= departureMin`) and stores the minimum flexion as the endpoint. Current real/mock definitions are v2 with criteria v3/v9; legacy definitions stay immutable. See [knee-flexion-rom.md](knee-flexion-rom.md) for versioned persistence, read-only historical conversion and test evidence. Older numeric examples below describe legacy versions.
+
 ล่าสุด Mock v3 เพิ่ม optional preparationBySide/returned ใน definition โดย bind เป็น preparation ของข้างเดียว และใช้ gate แยกครอบ counter เดิม เฉพาะ `demo-knee-extension`; ไม่ใช่ clinical registry ดู [knee-preparation-test.md](knee-preparation-test.md) ค่า v2 ด้านล่างเป็นประวัติ
 
 ข้อกำหนด Mock ล่าสุดใช้ `correctPeak: { min: 160, max: 170 }`, criteriaVersion 2 และ metric definitionVersion 1 เปลี่ยนเฉพาะ fixture; v1 140–180° แยกไว้เป็น legacy config/checkpoints เพื่อคงผลเดิม Seed เพิ่ม v2 ไม่เขียนทับ v1 engine นับรอบเหมือนเดิมไม่ต้องถึงเป้าหมายจึงนับ ส่วนความถูกใช้ peak ของรอบที่จบแล้ว
