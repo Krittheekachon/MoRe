@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app/shell";
 import { ProfileView, ProfileEdit, PasswordForm } from "@/components/app/patient-views";
 import { ResultsHistory, ResultDetail } from "@/components/app/results-views";
 import { readResults } from "@/lib/results-service";
@@ -9,13 +8,13 @@ import { accountSession } from "@/lib/account-session";
 import { PatientTestTools } from "@/components/app/patient-test-tools";
 import { TrainingDayRefresh } from "@/components/app/training-day-refresh";
 import { cameraTestEnabled, demoEnabled, demoExerciseCode, isDemoPatient } from "@/lib/demo-policy";
-import { TrainingHome, TrainingExercises, TrainingGuide, TrainingPlanSelection } from "@/components/app/training-views";
+import { TrainingHome, TrainingGuide, TrainingPlanSelection } from "@/components/app/training-views";
 import { CameraView } from "@/components/app/camera-view";
 import { PoseCamera } from "@/components/app/pose-camera";
 import { hasExerciseCriteria } from "@/lib/pose/approved-criteria";
 import { exercises, type ExerciseId } from "@/lib/demo-data";
 import { requirePatient } from "@/lib/account-session";
-import { listTrainingTemplates, readTrainingPlan, readDailyTraining, readTrainingHistory, readCameraAssignment, readRoutineHistory } from "@/lib/training-service";
+import { listTrainingTemplates, readTrainingPlan, readDailyTraining, readTrainingHistory, readCameraAssignment, readExerciseGuideInfo, readRoutineHistory } from "@/lib/training-service";
 import { trainingId } from "@/lib/training-api";
 import { AccountError } from "@/lib/account-validation";
 import { readPatientProgress } from "@/lib/patient-progress";
@@ -43,23 +42,27 @@ export default async function PatientPage({ params, searchParams }: { params: Pr
     let assignment: DailyTrainingItem | undefined;
     let failure = "";
     try {
-      if (!path || path === "exercises") {
+      if (!path) {
         today = await readDailyTraining(patientId, now);
-        if (!path) history = await readTrainingHistory(patientId, now);
-      } else if (path === "plan") {
-        templates = await listTrainingTemplates(patientId); activePlan = await readTrainingPlan(patientId);
+        history = await readTrainingHistory(patientId, now);
+      } else if (path === "exercises" || path === "plan") {
+        templates = await listTrainingTemplates(patientId); activePlan = await readTrainingPlan(patientId); today = await readDailyTraining(patientId, now);
       }
       else {
         const query = await searchParams;
-        if (Object.keys(query).some(key => !["daily", "testTools"].includes(key))) throw new AccountError("ข้อมูลไม่ถูกต้อง");
-        let dailyId;
-        if (query.daily === undefined) {
-          const today = await readDailyTraining(patientId, now);
-          const matches = today.items.filter(item => item.exercise.code === segments[1]);
-          if (matches.length !== 1) throw new AccountError("ไม่พบรายการฝึกของคุณ กรุณาเลือกจากแผนวันนี้", 404);
-          dailyId = matches[0].id;
-        } else dailyId = trainingId(query.daily);
-        assignment = await readCameraAssignment(patientId, dailyId, segments[1], segments[2] === "guide", now);
+        if (Object.keys(query).some(key => !["daily", "testTools", "preview"].includes(key))) throw new AccountError("ข้อมูลไม่ถูกต้อง");
+        if (segments[2] === "guide" && (query.daily === undefined || query.preview === "1")) {
+          assignment = await readExerciseGuideInfo(patientId, segments[1], now, query.preview === "1");
+        } else {
+          let dailyId;
+          if (query.daily === undefined) {
+            const today = await readDailyTraining(patientId, now);
+            const matches = today.items.filter(item => item.exercise.code === segments[1]);
+            if (matches.length !== 1) throw new AccountError("ไม่พบรายการฝึกของคุณ กรุณาเลือกจากแผนวันนี้", 404);
+            dailyId = matches[0].id;
+          } else dailyId = trainingId(query.daily);
+          assignment = await readCameraAssignment(patientId, dailyId, segments[1], segments[2] === "guide", now);
+        }
       }
     } catch (error) {
       if (error instanceof AccountError && error.status === 404) notFound();
@@ -67,9 +70,8 @@ export default async function PatientPage({ params, searchParams }: { params: Pr
     }
     if (failure) content = <TrainingFailure message={failure} />;
     else if (!path) content = <TrainingHome patient={patient} today={today!} history={history!} />;
-    else if (path === "exercises") content = <TrainingExercises patient={patient} today={today!} />;
-    else if (path === "plan") content = <TrainingPlanSelection templates={templates} activePlan={activePlan} demo={demo} />;
-    else if (segments[2] === "guide") content = <TrainingGuide item={assignment!} />;
+    else if (path === "exercises" || path === "plan") content = <TrainingPlanSelection templates={templates} activePlan={activePlan} today={today} demo={demo} isRootTab={path === "exercises"} />;
+    else if (segments[2] === "guide") content = <TrainingGuide item={assignment!} preview={queryParams.preview === "1"} />;
     else if (segments[2] === "camera" && (hasExerciseCriteria(assignment!.exercise.code) || assignment!.exercise.code === demoExerciseCode)) content = <PoseCamera key={assignment!.id} assignment={assignment!} cameraTest={cameraTest && assignment!.exercise.code === demoExerciseCode} demo={demo && assignment!.exercise.code === demoExerciseCode} approvalAvailable={hasExerciseCriteria(assignment!.exercise.code) || ((cameraTest || demo) && assignment!.exercise.code === demoExerciseCode)} />;
     else content = <CameraView key={assignment!.id} id={assignment!.exercise.code} assignment={assignment} resultOnly={segments[2] === "result"} />;
   }
@@ -98,5 +100,5 @@ export default async function PatientPage({ params, searchParams }: { params: Pr
     if (segments[0] === "progress" && (segments.length === 2 || (segments.length === 3 && segments[2] === "detail"))) content = <ResultsHistory key={id} sessions={await readResults(patientId)} exerciseCode={id} />;
     else notFound();
   } else notFound();
-  return <AppShell patientProfile={patient} demo={demo}>{segments[2] !== "camera" && path !== "change-password" && <TrainingDayRefresh date={trainingDay(now).date} />}{simulated && <p className="test-date-banner" role="status">กำลังทดสอบวันที่ {trainingDay(now).date} (Asia/Bangkok)</p>}{content}{toolsVisible && <PatientTestTools initial={{ patientName: patient.full_name, hn: patient.hn, date: trainingDay(now).date, simulated }} />}</AppShell>;
+  return <>{segments[2] !== "camera" && path !== "change-password" && <TrainingDayRefresh date={trainingDay(now).date} />}{simulated && <p className="test-date-banner" role="status">กำลังทดสอบวันที่ {trainingDay(now).date} (Asia/Bangkok)</p>}{content}{toolsVisible && <PatientTestTools initial={{ patientName: patient.full_name, hn: patient.hn, date: trainingDay(now).date, simulated }} />}</>;
 }

@@ -25,12 +25,35 @@ export class KneeAudio {
   private lastAngle: number | null = null;
   private reps = 0;
   private lowering = false;
+  private goalAnnounced = false;
   constructor(readonly player = new TrainingAudioController()) {}
-  reset(reps = this.reps) { this.token++; this.player.stop(); this.remaining = null; this.ready = false; this.preparing = false; this.valid = false; this.encouragementAt = null; this.encouraged = false; this.lastAngle = null; this.reps = reps; this.lowering = false; }
+  reset(reps = this.reps, targetReps?: number) {
+    this.token++;
+    this.player.stop();
+    this.remaining = null;
+    this.ready = false;
+    this.preparing = false;
+    this.valid = false;
+    this.encouragementAt = null;
+    this.encouraged = false;
+    this.lastAngle = null;
+    this.reps = reps;
+    this.lowering = false;
+    if (reps === 0) this.goalAnnounced = false;
+    else if (targetReps && targetReps > 0 && reps >= targetReps) this.goalAnnounced = true;
+  }
   resetForNewSet(cameraReady: boolean) {
     this.reset(0);
     this.player.clearGuidanceCooldown();
     this.setPaused(!cameraReady);
+  }
+  playPressStartPrompt() {
+    if (this.paused || this.preparing || this.ready) return;
+    void this.player.play("pressStart", 3);
+  }
+  playExerciseIntro() {
+    if (this.paused || this.preparing || this.ready) return;
+    void this.player.play("intro", 3);
   }
   updatePreparation(allowed: boolean, at: number, gap: number, issue?: { message: string; missing: boolean; ankleUnclear?: boolean }) {
     this.latestAt = at; this.valid = allowed;
@@ -60,19 +83,36 @@ export class KneeAudio {
         // Its long tail or a missing ended event must never keep "1" on screen
         // or block counting. Pause/reset still stop this shared player.
         this.remaining = null; this.ready = true; this.preparing = false;
-        void this.player.play("whistle", 4);
+        void this.player.play("whistle", 4, audioConfig.whistlePlaybackMs);
       })();
     }
     return false;
   }
   guidance(message: string, missing: boolean, ankleUnclear = false) {
     if (this.preparing) return;
-    const event: AudioEvent | null = missing ? "missing" : ankleUnclear ? "ankle" : message.includes("หันข้าง") ? "side" : message.includes("มุมลำตัว") || message.includes("หลังตรง") || message.includes("งอเข่า") || message.includes("ท่าเริ่มต้น") ? "posture" : message.includes("ไม่ชัด") ? "visibility" : message.includes("ให้กล้องเห็น") ? "camera" : null;
+    if (!missing && !ankleUnclear && message.includes("รอท่าเตรียม")) return;
+    const event: AudioEvent | null = missing ? "missing" : ankleUnclear ? "ankle" : message.includes("หันข้าง") || message.includes("หันขา") ? "side" : message.includes("มุมลำตัว") || message.includes("หลังตรง") || message.includes("งอเข่า") || message.includes("ท่าเริ่มต้น") ? "posture" : message.includes("ไม่ชัด") || message.includes("จัดตำแหน่ง") ? "visibility" : message.includes("ให้กล้องเห็น") ? "camera" : null;
     if (!event) { this.player.cancelGuidance(); return; }
     void this.player.play(event);
   }
-  movement(reps: number, moving: boolean, allowed: boolean, angle: number | null, targetMin: number, at: number, flexion = false) {
-    if (reps > this.reps) { this.reps = reps; this.lowering = false; this.encouraged = false; this.encouragementAt = null; void this.player.play(reps, 5); }
+  movement(reps: number, moving: boolean, allowed: boolean, angle: number | null, targetMin: number, at: number, flexion = false, targetReps?: number) {
+    if (reps > this.reps) {
+      const hitGoal = !!targetReps && targetReps > 0 && !this.goalAnnounced && reps >= targetReps;
+      this.reps = reps;
+      this.lowering = false;
+      this.encouraged = false;
+      this.encouragementAt = null;
+      if (hitGoal) this.goalAnnounced = true;
+      const token = this.token;
+      const repPlayed = this.player.play(reps, 5);
+      if (hitGoal) {
+        void repPlayed.then(() => {
+          if (token === this.token && !this.paused && this.reps === reps) {
+            void this.player.play("goalReached", 5);
+          }
+        });
+      }
+    }
     const lowering = angle !== null && this.lastAngle !== null && (flexion ? angle > this.lastAngle + audioConfig.loweringDelta : angle < this.lastAngle - audioConfig.loweringDelta);
     this.lastAngle = !moving || angle === null ? null : flexion ? Math.min(this.lastAngle ?? angle, angle) : Math.max(this.lastAngle ?? angle, angle);
     if (!moving) { this.lowering = false; this.encouraged = false; }

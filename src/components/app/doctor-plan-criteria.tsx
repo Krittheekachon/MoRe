@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronUp, Info, RotateCcw, Save } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
 import type { PlanCriteriaSideView, TrainingItem } from "@/lib/training-types";
+import styles from "./doctor-clinical.module.css";
 
 type Side = "left" | "right";
 type FormValues = {
@@ -31,7 +32,7 @@ function sidedName(side: Side) { return side === "left" ? "ซ้าย" : "ข�
 export function DoctorPlanCriteriaEditor({ patientId, items }: { patientId: number; items: TrainingItem[] }) {
   const router = useRouter();
   const editable = items.filter(item => item.criteria?.length);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(editable.length === 1 ? editable[0].id : null);
   const [activeSide, setActiveSide] = useState<Record<number, Side>>({});
   const [forms, setForms] = useState<Record<string, FormValues>>({});
   const [infoOpen, setInfoOpen] = useState(false);
@@ -94,23 +95,41 @@ export function DoctorPlanCriteriaEditor({ patientId, items }: { patientId: numb
   }
 
   return (
-    <section className="doctor-criteria" aria-labelledby="doctor-criteria-title">
-      <div className="doctor-criteria-head">
-        <div>
-          <h3 id="doctor-criteria-title">เกณฑ์การวัดมุมเฉพาะผู้ป่วยรายนี้</h3>
-          <p>ปรับได้เฉพาะช่วงมุม · ค่าเริ่มต้นมาจากเกณฑ์ของท่า · มีผลตามรอบของแผน</p>
+    <section className={styles.sectionCard} aria-labelledby="doctor-criteria-title">
+      <div className={styles.sectionHead}>
+        <div className={styles.sectionTitleGroup}>
+          <div className={styles.sectionTitleRow}>
+            <h2 id="doctor-criteria-title">
+              <SlidersHorizontal size={19} aria-hidden="true" />
+              <span>เกณฑ์การวัดมุมเฉพาะผู้ป่วยรายนี้</span>
+            </h2>
+          </div>
+          <p className={styles.sectionSub}>
+            ปรับช่วงองศาการประเมินท่าให้เหมาะกับระดับการฟื้นฟูของผู้ป่วย (ค่าเริ่มต้นมาจากเกณฑ์มาตรฐานของท่า)
+          </p>
         </div>
-        <button type="button" className="doctor-criteria-info" aria-expanded={infoOpen} onClick={() => setInfoOpen(value => !value)}>
-          <Info size={16} aria-hidden="true" />
-          กางสุด = 0°
+
+        <button
+          type="button"
+          className={styles.secondaryBtn}
+          aria-expanded={infoOpen}
+          onClick={() => setInfoOpen(value => !value)}
+        >
+          <Info size={15} aria-hidden="true" />
+          <span>นิยามมุม (เหยียดตรง = 0°)</span>
         </button>
       </div>
+
       {infoOpen && (
-        <p className="doctor-criteria-note" role="note">
-          มุมงอเข่า (Knee Flexion): เหยียดเข่าตรง = <strong>0°</strong> งอเป็นมุมฉาก = <strong>90°</strong> ค่ายิ่งเพิ่มยิ่งงอมากขึ้น ระบบคำนวณ ประเมิน และบันทึกมุมเข่าด้วยนิยามนี้ ไม่รองรับค่าติดลบสำหรับเข่าแอ่นเกิน
-        </p>
+        <div className={styles.chartNoteBanner} role="note">
+          <Info size={15} aria-hidden="true" />
+          <span>
+            มุมงอเข่า (Knee Flexion): เหยียดเข่าตรง = <strong>0°</strong> · งอเป็นมุมฉาก = <strong>90°</strong> · ค่ายิ่งมากยิ่งงอมาก ไม่รองรับค่าติดลบสำหรับเข่าแอ่นเกิน
+          </span>
+        </div>
       )}
-      <ul className="doctor-criteria-list">
+
+      <ul className={styles.criteriaList}>
         {editable.map(item => {
           const isOpen = openId === item.id;
           const side = sideFor(item);
@@ -118,36 +137,97 @@ export function DoctorPlanCriteriaEditor({ patientId, items }: { patientId: numb
           const view = viewFor(item, side);
           const sides = neededSides(item.side);
           return (
-            <li key={item.id}>
-              <button type="button" className="doctor-criteria-toggle" aria-expanded={isOpen} onClick={() => toggleOpen(item)}>
-                <span>
-                  <strong>{item.exercise.name}</strong>
-                  <small>{view.overridden.length ? `ใช้ค่าเฉพาะผู้ป่วย (${view.overridden.length} ช่วง)` : "ใช้ค่าเริ่มต้นของท่า"}</small>
-                </span>
+            <li key={item.id} className={styles.criteriaItem}>
+              <button
+                type="button"
+                className={styles.criteriaToggle}
+                aria-expanded={isOpen}
+                onClick={() => toggleOpen(item)}
+              >
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                  <strong style={{ fontSize: "0.96rem" }}>{item.exercise.name}</strong>
+                  <span
+                    className={styles.statePill}
+                    data-tone={view.overridden.length ? "blue" : "emerald"}
+                  >
+                    {view.overridden.length ? `ปรับเฉพาะผู้ป่วย (${view.overridden.length} ช่วง)` : "ใช้ค่าเริ่มต้นมาตรฐาน"}
+                  </span>
+                </div>
                 {isOpen ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
               </button>
+
               {isOpen && (
-                <div className="doctor-criteria-panel">
+                <div className={styles.criteriaPanel}>
                   {sides.length > 1 && (
-                    <div className="doctor-criteria-sides" role="group" aria-label="เลือกข้าง">
-                      {sides.map(value => (
-                        <button key={value} type="button" aria-pressed={side === value} onClick={() => setActiveSide(current => ({ ...current, [item.id]: value }))}>
-                          ข้าง{sidedName(value)}
-                        </button>
-                      ))}
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                      <span className={styles.filterLabel}>เลือกข้างที่ปรับเกณฑ์</span>
+                      <div className={styles.segmented} role="group" aria-label="เลือกข้าง">
+                        {sides.map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={side === value}
+                            onClick={() => setActiveSide(current => ({ ...current, [item.id]: value }))}
+                          >
+                            ข้าง{sidedName(value)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
-                  <div className="doctor-criteria-fields">
-                    <label><span>ท่าเริ่มต้น (°)</span><span className="doctor-criteria-pair"><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.startMin} onChange={event => update(item, side, "startMin", event.target.value)} aria-label="ท่าเริ่มต้น ต่ำสุด" /><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.startMax} onChange={event => update(item, side, "startMax", event.target.value)} aria-label="ท่าเริ่มต้น สูงสุด" /></span></label>
-                    <label><span>จุดเริ่มนับ (°)</span><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.departure} onChange={event => update(item, side, "departure", event.target.value)} /></label>
-                    <label><span>เหยียดสุด (นับถูก) (°)</span><span className="doctor-criteria-pair"><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.peakMin} onChange={event => update(item, side, "peakMin", event.target.value)} aria-label="เหยียดสุด ต่ำสุด" /><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.peakMax} onChange={event => update(item, side, "peakMax", event.target.value)} aria-label="เหยียดสุด สูงสุด" /></span></label>
-                    <label><span>กลับท่าเริ่มต้น (°)</span><span className="doctor-criteria-pair"><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.returnMin} onChange={event => update(item, side, "returnMin", event.target.value)} aria-label="กลับท่าเริ่มต้น ต่ำสุด" /><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.returnMax} onChange={event => update(item, side, "returnMax", event.target.value)} aria-label="กลับท่าเริ่มต้น สูงสุด" /></span></label>
-                    <label><span>ลำตัว–ต้นขา (ค่าที่วัดได้)</span><span className="doctor-criteria-pair"><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.torsoMin} onChange={event => update(item, side, "torsoMin", event.target.value)} aria-label="ลำตัว–ต้นขา ต่ำสุด" /><input type="number" inputMode="decimal" min={0} max={180} step={1} value={form.torsoMax} onChange={event => update(item, side, "torsoMax", event.target.value)} aria-label="ลำตัว–ต้นขา สูงสุด" /></span></label>
+
+                  <div className={styles.criteriaFieldsGrid}>
+                    <label className={styles.criteriaField}>
+                      <span>ท่าเริ่มต้น (ต่ำสุด – สูงสุด °)</span>
+                      <span className={styles.criteriaPair}>
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.startMin} onChange={event => update(item, side, "startMin", event.target.value)} aria-label="ท่าเริ่มต้น ต่ำสุด" />
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.startMax} onChange={event => update(item, side, "startMax", event.target.value)} aria-label="ท่าเริ่มต้น สูงสุด" />
+                      </span>
+                    </label>
+
+                    <label className={styles.criteriaField}>
+                      <span>จุดเริ่มนับรอบ (°)</span>
+                      <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.departure} onChange={event => update(item, side, "departure", event.target.value)} />
+                    </label>
+
+                    <label className={styles.criteriaField}>
+                      <span>จุดเหยียดสุดที่นับว่าถูก (ต่ำสุด – สูงสุด °)</span>
+                      <span className={styles.criteriaPair}>
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.peakMin} onChange={event => update(item, side, "peakMin", event.target.value)} aria-label="เหยียดสุด ต่ำสุด" />
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.peakMax} onChange={event => update(item, side, "peakMax", event.target.value)} aria-label="เหยียดสุด สูงสุด" />
+                      </span>
+                    </label>
+
+                    <label className={styles.criteriaField}>
+                      <span>กลับท่าเริ่มต้น (ต่ำสุด – สูงสุด °)</span>
+                      <span className={styles.criteriaPair}>
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.returnMin} onChange={event => update(item, side, "returnMin", event.target.value)} aria-label="กลับท่าเริ่มต้น ต่ำสุด" />
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.returnMax} onChange={event => update(item, side, "returnMax", event.target.value)} aria-label="กลับท่าเริ่มต้น สูงสุด" />
+                      </span>
+                    </label>
+
+                    <label className={styles.criteriaField} style={{ gridColumn: "1 / -1" }}>
+                      <span>มุมลำตัว–ต้นขา (ต่ำสุด – สูงสุด °)</span>
+                      <span className={styles.criteriaPair}>
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.torsoMin} onChange={event => update(item, side, "torsoMin", event.target.value)} aria-label="ลำตัว–ต้นขา ต่ำสุด" />
+                        <input className={styles.criteriaInput} type="number" inputMode="decimal" min={0} max={180} step={1} value={form.torsoMax} onChange={event => update(item, side, "torsoMax", event.target.value)} aria-label="ลำตัว–ต้นขา สูงสุด" />
+                      </span>
+                    </label>
                   </div>
-                  <p className="doctor-criteria-help">ทุกช่วงใช้หน่วย degrees; ช่องคู่คือค่าเริ่ม–สิ้นสุดของช่วง ระบบจะตรวจว่าช่วงไม่ทับกันก่อนบันทึก</p>
-                  <div className="doctor-criteria-actions">
-                    <button type="button" className="command" disabled={busy} onClick={() => resetSide(item, side)}><RotateCcw size={16} aria-hidden="true" />คืนค่าเริ่มต้น</button>
-                    <button type="button" className="command primary" disabled={busy} onClick={() => void save(item)}><Save size={16} aria-hidden="true" />{busy ? "กำลังบันทึก…" : "บันทึกเกณฑ์"}</button>
+
+                  <p className={styles.sectionSub}>
+                    ทุกช่องใช้หน่วยองศา (°) · ช่องคู่คือค่าต่ำสุด–สูงสุดของช่วง ระบบจะตรวจสอบความถูกต้องของช่วงมุมก่อนบันทึก
+                  </p>
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: "10px" }}>
+                    <button type="button" className={styles.secondaryBtn} disabled={busy} onClick={() => resetSide(item, side)}>
+                      <RotateCcw size={15} aria-hidden="true" />
+                      <span>คืนค่าเริ่มต้น</span>
+                    </button>
+                    <button type="button" className={styles.primaryBtn} disabled={busy} onClick={() => void save(item)}>
+                      <Save size={15} aria-hidden="true" />
+                      <span>{busy ? "กำลังบันทึก…" : "บันทึกเกณฑ์มุม"}</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -155,7 +235,13 @@ export function DoctorPlanCriteriaEditor({ patientId, items }: { patientId: numb
           );
         })}
       </ul>
-      {status && <p className="doctor-criteria-status" role="status">{status}</p>}
+
+      {status && (
+        <div className={styles.chartNoteBanner} role="status">
+          <Info size={15} aria-hidden="true" />
+          <span>{status}</span>
+        </div>
+      )}
     </section>
   );
 }

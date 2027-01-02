@@ -5,6 +5,9 @@ import { AccountError, object, onlyFields } from "./account-validation";
 import { demoEnabled, demoExerciseCode, demoManifest, isDemoStaff, isDemoPatient } from "./demo-policy";
 import { readTrainingPlan, selectTrainingTemplate } from "./training-service";
 import { readResults } from "./results-service";
+import { exerciseDisplayName } from "./exercise-display";
+import { routineProgress } from "./routine-progress";
+import { trainingDay } from "./training-calendar";
 
 export async function staffIdentity() {
   const account = await currentAccount();
@@ -38,8 +41,19 @@ export async function staffPatients(staff: Staff) {
       date_of_birth: true,
       phone: true,
       updated_at: true,
+      plans: {
+        orderBy: { id: "desc" },
+        take: 1,
+        select: {
+          status: true,
+          plan_code: true,
+          updated_at: true,
+          sourceTemplate: { select: { name_th: true } },
+        },
+      },
       days: {
         select: {
+          local_date: true,
           last_activity_at: true,
           dailyExercises: {
             select: {
@@ -66,16 +80,92 @@ export async function staffTemplates(staff: Staff) {
     orderBy: { id: "desc" },
     include: {
       creator: { select: { display_name: true, role: true } },
-      exercises: { include: { weekdays: true, exercise: { select: { code: true, name_th: true } } } },
+      exercises: { orderBy: { sort_order: "asc" }, include: { weekdays: true, exercise: { select: { code: true, name_th: true } } } },
+      _count: { select: { plans: { where: { status: "active" } } } },
     },
   });
 }
 export async function staffCatalog(staff: Staff) {
   return prisma.exercise.findMany({ where: { is_active: true, module: { is_active: true }, code: staff.demo ? demoExerciseCode : { not: demoExerciseCode } }, orderBy: { sort_order: "asc" }, select: { id: true, code: true, name_th: true, supports_side_selection: true } });
 }
+async function readDoctorDailyAdherence(patientId: number) {
+  const today = trainingDay(new Date()).date;
+  const records = await prisma.dailyExercise.findMany({
+    where: { day: { patient_id: patientId } },
+    orderBy: [{ day: { local_date: "desc" } }, { id: "asc" }],
+    take: 400,
+    include: {
+      day: { select: { local_date: true } },
+      exercise: { include: { module: { select: { module_number: true, name_th: true } } } },
+      sessions: {
+        orderBy: { id: "asc" },
+        include: {
+          cameraChecks: { orderBy: { id: "desc" }, take: 1, select: { selected_side: true } },
+          sets: {
+            where: { status: "saved" },
+            orderBy: { id: "asc" },
+            include: {
+              repetitions: { select: { selected_side: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const dailyAdherence = records.map(item => {
+    const sets = item.sessions.flatMap(session =>
+      session.sets.map(set => ({
+        side: set.repetitions[0]?.selected_side ?? session.cameraChecks[0]?.selected_side ?? item.selected_side,
+        count: set.repetitions.length,
+        target: set.target_reps,
+      })),
+    );
+    const progress = routineProgress(item.target_sets, item.target_reps_per_set, item.selected_side, sets);
+    return {
+      id: item.id,
+      date: item.day.local_date.toISOString().slice(0, 10),
+      code: item.exercise.code,
+      name: exerciseDisplayName(item.exercise),
+      module: item.exercise.module.module_number,
+      moduleName: item.exercise.module.name_th,
+      side: item.selected_side,
+      targetReps: item.target_reps_per_set,
+      ...progress,
+    };
+  });
+
+  return { today, dailyAdherence };
+}
+
 export async function staffPatientData(staff: Staff, patientId: number) {
   const profile = await staffPatient(staff, patientId);
-  return { profile, plan: await readTrainingPlan(patientId), sessions: await readResults(patientId) };
+  const [plan, sessions, adherence, latestPlan] = await Promise.all([
+    readTrainingPlan(patientId),
+    readResults(patientId),
+    readDoctorDailyAdherence(patientId),
+    prisma.rehabilitationPlan.findFirst({
+      where: { patient_id: patientId },
+      orderBy: { id: "desc" },
+      select: { status: true, updated_at: true },
+    }),
+  ]);
+  const treatmentStatus: "active" | "ended" | "awaiting_plan" = plan
+    ? "active"
+    : latestPlan?.status === "ended"
+      ? "ended"
+      : "awaiting_plan";
+  const treatmentEndedAt =
+    treatmentStatus === "ended" && latestPlan?.updated_at ? latestPlan.updated_at.toISOString() : null;
+  return {
+    profile,
+    plan,
+    sessions,
+    today: adherence.today,
+    dailyAdherence: adherence.dailyAdherence,
+    treatmentStatus,
+    treatmentEndedAt,
+  };
 }
 function positive(value: unknown, max = 32767) {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) throw new AccountError("จำนวนเซต ครั้ง และความถี่ต้องเป็นจำนวนเต็มบวก");
@@ -120,11 +210,69 @@ export async function writeTemplate(staff: Staff, input: Record<string, unknown>
     return { id: template.id, reused: false };
   });
 }
+export async function deleteTemplate(staff: Staff, input: Record<string, unknown>) {
+  onlyFields(input, ["templateId"]);
+  const templateId = positive(input.templateId, 2147483647);
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM rehabilitation_templates WHERE id = ${templateId} FOR UPDATE`;
+    const template = await tx.rehabilitationTemplate.findUnique({ where: { id: templateId } });
+    if (!template || !template.is_active) throw new AccountError("ไม่พบแผนกลาง หรือแผนนี้ถูกลบไปแล้ว", 404);
+    if (template.template_code.startsWith("DEMO-") !== staff.demo) throw new AccountError("ไม่พบแผนกลาง", 404);
+    if (staff.demo && template.created_by !== staff.id) throw new AccountError("ไม่อนุญาตให้ลบแผนนี้", 403);
+    // Soft-delete only: existing patient rehabilitation_plans and plan_exercises remain untouched.
+    await tx.rehabilitationTemplate.update({
+      where: { id: template.id },
+      data: { is_active: false, updated_at: new Date() },
+    });
+    return { ok: true, id: template.id };
+  });
+}
+
 export async function assignStaffPlan(staff: Staff, patientId: number, templateId: number) {
   await staffPatient(staff, patientId);
   if (!(await staffTemplates(staff)).some(template => template.id === templateId)) throw new AccountError("ไม่พบแผน", 404);
   return selectTrainingTemplate(patientId, templateId, new Date(), staff.id);
 }
+
+export async function endPatientTreatment(staff: Staff, patientId: number) {
+  await staffPatient(staff, patientId);
+  const now = new Date();
+  const today = trainingDay(now);
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT patient_id FROM patient_profiles WHERE patient_id = ${patientId} FOR UPDATE`;
+    const activePlans = await tx.rehabilitationPlan.findMany({
+      where: { patient_id: patientId, status: "active" },
+      select: { id: true },
+    });
+    if (!activePlans.length) {
+      const latest = await tx.rehabilitationPlan.findFirst({
+        where: { patient_id: patientId },
+        orderBy: { id: "desc" },
+        select: { status: true, updated_at: true },
+      });
+      if (latest?.status === "ended") {
+        return { ok: true, alreadyEnded: true, endedAt: latest.updated_at.toISOString() };
+      }
+      throw new AccountError("ผู้ป่วยรายนี้ยังไม่มีแผนการฝึกที่เปิดใช้งาน", 409);
+    }
+
+    const planIds = activePlans.map(p => p.id);
+    await tx.planExercise.updateMany({
+      where: { plan_id: { in: planIds }, effective_to: null },
+      data: { effective_to: now },
+    });
+    await tx.rehabilitationPlan.updateMany({
+      where: { id: { in: planIds } },
+      data: { status: "ended", updated_at: now },
+    });
+    await tx.rehabilitationDay.updateMany({
+      where: { patient_id: patientId, local_date: today.storedDate, is_closed: false },
+      data: { is_closed: true },
+    });
+    return { ok: true, alreadyEnded: false, endedAt: now.toISOString() };
+  });
+}
+
 export async function writeMedicalNotes(staff: Staff, patientId: number, input: Record<string, unknown>) {
   onlyFields(input, ["medicalNotes"]); await staffPatient(staff, patientId);
   if (typeof input.medicalNotes !== "string" || input.medicalNotes.length > 10000) throw new AccountError("บันทึกไม่ถูกต้อง");

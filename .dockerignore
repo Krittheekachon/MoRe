@@ -23,8 +23,10 @@ TEST_ACCOUNTS.md
 # Reproducible assets downloaded and SHA256-verified during Docker build
 public/mediapipe
 
-# Tests, docs, and local scratch artifacts
+# Tests, docs, markdown, and local scratch artifacts
 docs
+**/*.md
+LICENSE
 tests
 output
 scratch

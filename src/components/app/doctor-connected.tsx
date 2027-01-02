@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { useState, useEffect, type FormEvent } from "react";
-import { Plus, Save, Pencil, Search, ArrowRight, ChevronUp, ChevronDown, ClipboardList } from "lucide-react";
-import { PageHeading, EmptyState } from "./shell";
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import { Plus, Save, Pencil, Search, ArrowRight, ClipboardList, UsersRound, Clock, AlertCircle, CheckCircle2, ArrowUpDown, X, Info, Sparkles, Check } from "lucide-react";
+import { PageHeading } from "./shell";
 import type { staffPatientData, staffTemplates, staffCatalog } from "@/lib/doctor-service";
 import { ResultsHistory } from "./results-views";
 import { DoctorPlanCriteriaEditor } from "./doctor-plan-criteria";
+import { DoctorPatientHeader } from "./doctor-patient-header";
 import { requestId as newRequestId } from "@/lib/request-id";
+import clinicalStyles from "./doctor-clinical.module.css";
 
 async function submit(url: string, method: string, body: unknown) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -24,7 +26,12 @@ export type DoctorPatient = {
   birthDate: string | null;
   age: number | null;
   phone: string | null;
+  activePlanName?: string | null;
+  treatmentStatus?: "active" | "ended" | "awaiting_plan";
+  treatmentEndedAt?: string | null;
   sessionCount: number;
+  activeDaysCount?: number;
+  latestSessionDate?: string | null;
   lastUpdated: string | null;
 };
 
@@ -51,161 +58,304 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | stri
 
 const PAGE_SIZE_STORAGE_KEY = "more_doctor_page_size";
 
-export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
+function shiftIsoDate(dateStr: string, deltaDays: number): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function diffIsoDays(laterDate: string, earlierDate: string): number {
+  const a = new Date(`${laterDate}T00:00:00Z`).getTime();
+  const b = new Date(`${earlierDate}T00:00:00Z`).getTime();
+  return Math.round((a - b) / 86400000);
+}
+
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
+
+export function DoctorPatientList({ patients, todayDate }: { patients: DoctorPatient[]; todayDate?: string }) {
   const [query, setQuery] = useState("");
-  const [pageSize, setPageSize] = useState(9);
-  const [pageSizeInput, setPageSizeInput] = useState("9");
+  const [rosterFilter, setRosterFilter] = useState<"all" | "inactive" | "no_plan" | "ended">("all");
+  const [sortBy, setSortBy] = useState<"followup" | "recent" | "name" | "hn">("followup");
+  const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(0);
+
+  const sevenDaysAgo = todayDate ? shiftIsoDate(todayDate, -6) : null;
+  const isPatientEnded = (p: DoctorPatient) => p.treatmentStatus === "ended";
+  const isPatientAwaitingPlan = (p: DoctorPatient) =>
+    p.treatmentStatus ? p.treatmentStatus === "awaiting_plan" : !p.activePlanName;
+  const isPatientInactive = (p: DoctorPatient) => {
+    // Discharged / end-of-treatment patients are never flagged in look-out alerts.
+    if (isPatientEnded(p)) return false;
+    if (!sevenDaysAgo) return p.sessionCount === 0;
+    return !p.latestSessionDate || p.latestSessionDate < sevenDaysAgo;
+  };
+  const inactiveCount = patients.filter(isPatientInactive).length;
+  const noPlanCount = patients.filter(isPatientAwaitingPlan).length;
+  const endedCount = patients.filter(isPatientEnded).length;
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-    try {
-      const saved = localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
-      if (saved) {
-        const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= 1 && parsed <= 500) {
-          setPageSize(parsed);
-          setPageSizeInput(String(parsed));
+      try {
+        const saved = localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
+        if (saved) {
+          const parsed = parseInt(saved, 10);
+          if ((PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed)) {
+            setPageSize(parsed);
+          }
         }
-      }
-    } catch {}
+      } catch {}
     });
     return () => cancelAnimationFrame(frame);
   }, []);
 
   function updatePageSize(num: number) {
-    const clamped = Math.min(Math.max(1, num), 500);
-    setPageSize(clamped);
-    setPageSizeInput(String(clamped));
+    setPageSize(num);
     setPage(0);
     try {
-      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(clamped));
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(num));
     } catch {}
   }
 
-  function handlePageSizeChange(val: string) {
-    setPageSizeInput(val);
-    const num = parseInt(val, 10);
-    if (!isNaN(num) && num > 0) {
-      updatePageSize(num);
-    }
-  }
-
-  function handleBlur() {
-    const num = parseInt(pageSizeInput, 10);
-    if (isNaN(num) || num < 1) {
-      setPageSizeInput(String(pageSize));
-    } else {
-      updatePageSize(num);
-    }
-  }
-
-  function handleIncrement() {
-    updatePageSize(pageSize + 1);
-  }
-
-  function handleDecrement() {
-    updatePageSize(pageSize - 1);
-  }
-
   const q = query.trim().toLowerCase();
-  const filtered = patients.filter(patient => {
-    if (!q) return true;
-    return (
-      patient.full_name.toLowerCase().includes(q) ||
-      (patient.hn && patient.hn.toLowerCase().includes(q)) ||
-      (patient.phone && patient.phone.toLowerCase().includes(q))
-    );
-  });
+  const filtered = patients
+    .filter(patient => {
+      if (rosterFilter === "inactive" && !isPatientInactive(patient)) return false;
+      if (rosterFilter === "no_plan" && !isPatientAwaitingPlan(patient)) return false;
+      if (rosterFilter === "ended" && !isPatientEnded(patient)) return false;
+      if (!q) return true;
+      return (
+        patient.full_name.toLowerCase().includes(q) ||
+        (patient.hn && patient.hn.toLowerCase().includes(q))
+      );
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sortBy === "followup") {
+        // Priority: awaiting plan -> inactive active patients -> active on-track -> ended treatment
+        const rank = (p: DoctorPatient) => {
+          if (isPatientEnded(p)) return 3;
+          if (isPatientAwaitingPlan(p)) return 0;
+          if (isPatientInactive(p)) return 1;
+          return 2;
+        };
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra !== rb) return ra - rb;
+        const aDate = a.latestSessionDate || "";
+        const bDate = b.latestSessionDate || "";
+        if (aDate !== bDate) return aDate.localeCompare(bDate);
+        return a.full_name.localeCompare(b.full_name, "th");
+      }
+      if (sortBy === "recent") {
+        const aDate = a.latestSessionDate || "";
+        const bDate = b.latestSessionDate || "";
+        if (aDate !== bDate) return bDate.localeCompare(aDate);
+        return a.full_name.localeCompare(b.full_name, "th");
+      }
+      if (sortBy === "hn") {
+        return (a.hn || "").localeCompare(b.hn || "", undefined, { numeric: true });
+      }
+      return a.full_name.localeCompare(b.full_name, "th");
+    });
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages - 1);
-  const rows = filtered.slice(currentPage * pageSize, currentPage * pageSize + pageSize);
+  const startIdx = currentPage * pageSize;
+  const rows = filtered.slice(startIdx, startIdx + pageSize);
 
   return (
-    <div className="doctor-overview">
-      <header className="doctor-overview-header">
-        <h1 aria-label="ผู้ป่วย">รายชื่อผู้ป่วย</h1>
-        <p>ค้นหาและตรวจสอบข้อมูลผู้ป่วยที่อยู่ในการดูแล</p>
-      </header>
+    <div className={clinicalStyles.page}>
+      {/* MoRe Signature Emerald-Teal Focal Header with Integrated Clinical Triage Cards */}
+      <section className={clinicalStyles.rosterHeroCard} aria-label="ภาพรวมรายชื่อผู้ป่วยในการดูแล">
+        <div className={clinicalStyles.rosterHeroTop}>
+          <div className={clinicalStyles.rosterHeroCopy}>
+            <h1 aria-label="ผู้ป่วย">รายชื่อผู้ป่วยในการดูแล</h1>
+            <p>ติดตามความสม่ำเสมอการฝึกฟื้นฟู ค้นหาผู้ป่วยที่ต้องดูแลใกล้ชิด และจัดการแผนการรักษา</p>
+          </div>
+          <Link href="/doctor/templates" className={clinicalStyles.heroPlanChip}>
+            <ClipboardList size={16} aria-hidden="true" />
+            <span>จัดการแผนกลาง</span>
+          </Link>
+        </div>
 
-      <section className="doctor-overview-card" aria-label="ตารางรายชื่อผู้ป่วย">
-        <div className="doctor-overview-toolbar">
-          <div className="doctor-overview-search">
-            <Search size={18} className="search-icon" aria-hidden="true" />
+        <div className={clinicalStyles.kpiGrid3} role="group" aria-label="ตัวกรองสรุปผู้ป่วย">
+          <button
+            type="button"
+            className={`${clinicalStyles.kpiCard} ${clinicalStyles.kpiCardBtn}`}
+            data-tone="emerald"
+            data-selected={rosterFilter === "all" || undefined}
+            aria-pressed={rosterFilter === "all"}
+            onClick={() => { setRosterFilter("all"); setPage(0); }}
+          >
+            <div className={clinicalStyles.kpiHead}>
+              <span className={clinicalStyles.kpiLabel}>ผู้ป่วยในการดูแลทั้งหมด</span>
+              <span className={clinicalStyles.kpiIcon} aria-hidden="true">
+                <UsersRound size={16} />
+              </span>
+            </div>
+            <div className={clinicalStyles.kpiValueRow}>
+              <strong className={clinicalStyles.kpiValue}>{patients.length}</strong>
+              <span className={clinicalStyles.kpiUnit}>ราย</span>
+            </div>
+            <p className={clinicalStyles.kpiSub}>แสดงรายชื่อผู้ป่วยทั้งหมดในระบบ</p>
+          </button>
+
+          <button
+            type="button"
+            className={`${clinicalStyles.kpiCard} ${clinicalStyles.kpiCardBtn}`}
+            data-tone={inactiveCount > 0 ? "danger" : undefined}
+            data-selected={rosterFilter === "inactive" || undefined}
+            aria-pressed={rosterFilter === "inactive"}
+            onClick={() => { setRosterFilter(f => f === "inactive" ? "all" : "inactive"); setPage(0); }}
+          >
+            <div className={clinicalStyles.kpiHead}>
+              <span className={clinicalStyles.kpiLabel}>ขาดการฝึกเกิน 7 วัน (ต้องติดตาม)</span>
+              <span className={clinicalStyles.kpiIcon} aria-hidden="true">
+                {inactiveCount > 0 ? <Clock size={16} /> : <CheckCircle2 size={16} />}
+              </span>
+            </div>
+            <div className={clinicalStyles.kpiValueRow}>
+              <strong className={clinicalStyles.kpiValue}>{inactiveCount}</strong>
+              <span className={clinicalStyles.kpiUnit}>ราย</span>
+            </div>
+            <p className={clinicalStyles.kpiSub}>
+              {inactiveCount > 0 ? "คลิกเพื่อกรองผู้ป่วยที่ควรติดตาม" : "ผู้ป่วยทุกรายฝึกต่อเนื่องใน 7 วันล่าสุด"}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            className={`${clinicalStyles.kpiCard} ${clinicalStyles.kpiCardBtn}`}
+            data-tone={noPlanCount > 0 ? "danger" : undefined}
+            data-selected={rosterFilter === "no_plan" || undefined}
+            aria-pressed={rosterFilter === "no_plan"}
+            onClick={() => { setRosterFilter(f => f === "no_plan" ? "all" : "no_plan"); setPage(0); }}
+          >
+            <div className={clinicalStyles.kpiHead}>
+              <span className={clinicalStyles.kpiLabel}>รอมอบหมายแผนการฝึก</span>
+              <span className={clinicalStyles.kpiIcon} aria-hidden="true">
+                {noPlanCount > 0 ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+              </span>
+            </div>
+            <div className={clinicalStyles.kpiValueRow}>
+              <strong className={clinicalStyles.kpiValue}>{noPlanCount}</strong>
+              <span className={clinicalStyles.kpiUnit}>ราย</span>
+            </div>
+            <p className={clinicalStyles.kpiSub}>
+              {noPlanCount > 0 ? "คลิกเพื่อกรองผู้ป่วยที่ยังไม่มีแผน" : "ผู้ป่วยทุกรายมีแผนการฝึกแล้ว"}
+            </p>
+          </button>
+        </div>
+      </section>
+
+      {/* Modern Clinical Roster Table Card */}
+      <section className={clinicalStyles.rosterCard} aria-label="ตารางรายชื่อผู้ป่วย">
+        <div className={clinicalStyles.rosterToolbar}>
+          <div className={clinicalStyles.rosterSearchWrap}>
+            <Search size={17} className={clinicalStyles.rosterSearchIcon} aria-hidden="true" />
             <input
               type="search"
+              className={clinicalStyles.rosterSearchInput}
               value={query}
               onChange={event => {
                 setQuery(event.target.value);
                 setPage(0);
               }}
-              placeholder="ค้นหาด้วยชื่อ, Patient ID หรือเบอร์โทรศัพท์"
-              aria-label="ค้นหาด้วยชื่อ, Patient ID หรือเบอร์โทรศัพท์"
+              placeholder="ค้นหาด้วยชื่อ หรือ HN"
+              aria-label="ค้นหาด้วยชื่อ หรือ HN"
             />
+            {query && (
+              <button
+                type="button"
+                className={clinicalStyles.rosterSearchClear}
+                aria-label="ล้างคำค้นหา"
+                onClick={() => { setQuery(""); setPage(0); }}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
-          <div className="doctor-overview-pagesize">
-            <label htmlFor="pageSizeInput">จำนวนรายชื่อต่อหน้า</label>
-            <div className="pagesize-stepper-box">
-              <input
-                id="pageSizeInput"
-                type="number"
-                min={1}
-                max={500}
-                value={pageSizeInput}
-                onChange={event => handlePageSizeChange(event.target.value)}
-                onBlur={handleBlur}
-                onKeyDown={event => {
-                  if (event.key === "Enter") {
-                    event.currentTarget.blur();
-                  }
-                }}
-                className="pagesize-number-input"
-                aria-label="จำนวนรายชื่อต่อหน้า"
-              />
-              <div className="pagesize-stepper-arrows">
-                <button
-                  type="button"
-                  className="stepper-arrow-btn"
-                  onClick={handleIncrement}
-                  aria-label="เพิ่มจำนวนรายชื่อต่อหน้า"
-                  tabIndex={-1}
-                >
-                  <ChevronUp size={12} strokeWidth={2.5} />
-                </button>
-                <button
-                  type="button"
-                  className="stepper-arrow-btn"
-                  onClick={handleDecrement}
-                  aria-label="ลดจำนวนรายชื่อต่อหน้า"
-                  tabIndex={-1}
-                >
-                  <ChevronDown size={12} strokeWidth={2.5} />
-                </button>
-              </div>
-            </div>
+          <div className={clinicalStyles.rosterToolbarRight}>
+            {endedCount > 0 && rosterFilter !== "ended" && (
+              <button
+                type="button"
+                className={clinicalStyles.resetChip}
+                onClick={() => { setRosterFilter("ended"); setPage(0); }}
+              >
+                <CheckCircle2 size={13} aria-hidden="true" />
+                <span>สิ้นสุดการรักษา ({endedCount})</span>
+              </button>
+            )}
+
+            {rosterFilter !== "all" && (
+              <button
+                type="button"
+                className={clinicalStyles.activeFilterChip}
+                onClick={() => { setRosterFilter("all"); setPage(0); }}
+              >
+                <span>
+                  กำลังกรอง:{" "}
+                  {rosterFilter === "inactive"
+                    ? "ขาดการฝึกเกิน 7 วัน"
+                    : rosterFilter === "ended"
+                      ? "สิ้นสุดการรักษา"
+                      : "รอมอบหมายแผน"}
+                </span>
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+
+            <label className={clinicalStyles.rosterSortWrap}>
+              <ArrowUpDown size={14} aria-hidden="true" />
+              <span>เรียงตาม</span>
+              <select
+                value={sortBy}
+                onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}
+                aria-label="เรียงลำดับรายชื่อผู้ป่วย"
+              >
+                <option value="followup">ต้องติดตามก่อน</option>
+                <option value="recent">ฝึกล่าสุดก่อน</option>
+                <option value="name">ชื่อ ก–ฮ</option>
+                <option value="hn">เลข HN</option>
+              </select>
+            </label>
           </div>
         </div>
 
         {!filtered.length ? (
-          <EmptyState title={patients.length === 0 ? "ยังไม่มีผู้ป่วยลงทะเบียนในระบบ" : "ไม่พบผู้ป่วยที่ค้นหา"}>
-            {query && (
+          <div className={clinicalStyles.emptyPanel}>
+            <strong>{patients.length === 0 ? "ยังไม่มีผู้ป่วยลงทะเบียนในระบบ" : "ไม่พบผู้ป่วยตามเงื่อนไขที่เลือก"}</strong>
+            <p>
+              {patients.length === 0
+                ? "เมื่อผู้ป่วยลงทะเบียนในระบบ รายชื่อจะแสดงที่นี่โดยอัตโนมัติ"
+                : "ลองเปลี่ยนคำค้นหาด้วยชื่อหรือเลข HN หรือล้างตัวกรองเพื่อดูผู้ป่วยทั้งหมด"}
+            </p>
+            {(query || rosterFilter !== "all") && (
               <button
                 type="button"
-                className="command"
-                style={{ marginTop: "12px" }}
+                className={clinicalStyles.secondaryBtn}
+                style={{ marginTop: "8px" }}
                 onClick={() => {
                   setQuery("");
+                  setRosterFilter("all");
                   setPage(0);
                 }}
               >
-                ล้างคำค้นหา
+                แสดงผู้ป่วยทั้งหมด
               </button>
             )}
-          </EmptyState>
+          </div>
         ) : (
-          <div className="doctor-overview-table" role="feed" aria-label="รายชื่อผู้ป่วย">
+          <div className={clinicalStyles.rosterTable} role="table" aria-label="รายชื่อผู้ป่วย">
+            <div className={clinicalStyles.rosterHeaderRow} role="row">
+              <span role="columnheader">HN</span>
+              <span role="columnheader">ผู้ป่วย</span>
+              <span role="columnheader">แผนการฝึกปัจจุบัน</span>
+              <span role="columnheader">การฝึกล่าสุด</span>
+              <span role="columnheader" className={clinicalStyles.rosterColActionHead}>รายละเอียด</span>
+            </div>
+
             {rows.map(patient => {
               const sexLabel = patient.sex
                 ? patient.sex.toLowerCase() === "male" || patient.sex === "ชาย"
@@ -215,33 +365,83 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
                   : patient.sex
                 : "-";
               const ageAndSex = patient.age !== null ? `${patient.age} ปี · ${sexLabel}` : sexLabel !== "-" ? sexLabel : "-";
-              const sessionText = patient.sessionCount > 0 ? `กายภาพ ${patient.sessionCount} ครั้ง` : "ยังไม่มีประวัติกายภาพ";
-              const lastUpdateText = patient.lastUpdated ? `อัปเดตล่าสุด ${formatThaiDate(patient.lastUpdated)}` : "-";
+              const activeDays = patient.activeDaysCount ?? 0;
+              const ended = isPatientEnded(patient);
+              const inactive = isPatientInactive(patient);
+              const daysAgo =
+                todayDate && patient.latestSessionDate
+                  ? Math.max(0, diffIsoDays(todayDate, patient.latestSessionDate))
+                  : null;
+
+              const statusHeadline = ended
+                ? "สิ้นสุดการรักษา"
+                : patient.latestSessionDate
+                  ? formatThaiDate(patient.latestSessionDate)
+                  : "ยังไม่เคยฝึก";
+
+              const statusSubtext = ended
+                ? patient.treatmentEndedAt
+                  ? `ปิดแผน ${formatThaiDate(patient.treatmentEndedAt)} · สะสม ${activeDays} วัน`
+                  : `ไม่แจ้งเตือนติดตาม · สะสม ${activeDays} วัน`
+                : !patient.latestSessionDate
+                  ? "ยังไม่มีประวัติบันทึก"
+                  : daysAgo === 0
+                    ? `ฝึกวันนี้ · สะสม ${activeDays} วัน`
+                    : daysAgo === 1
+                      ? `เมื่อวาน · สะสม ${activeDays} วัน`
+                      : daysAgo !== null && daysAgo >= 7
+                        ? `เว้นมา ${daysAgo} วัน · สะสม ${activeDays} วัน`
+                        : `สะสม ${activeDays} วัน (${patient.sessionCount} รอบ)`;
 
               return (
-                <article className="doctor-overview-row patient-row" key={patient.patient_id}>
-                  <div className="row-col col-hn">
-                    <span className="hn-text">{patient.hn || "-"}</span>
+                <article className={`${clinicalStyles.rosterRow} patient-row`} role="row" key={patient.patient_id}>
+                  <div role="cell">
+                    <span className={clinicalStyles.rosterHn}>{patient.hn || "-"}</span>
                   </div>
-                  <div className="row-col col-name">
-                    <h2 className="patient-name">{patient.full_name}</h2>
+                  <div role="cell" className={clinicalStyles.rosterPatientCell}>
+                    <h2 className={clinicalStyles.rosterName}>{patient.full_name}</h2>
+                    <p className={clinicalStyles.rosterSub}>{ageAndSex}</p>
                   </div>
-                  <div className="row-col col-age-sex">
-                    <span>{ageAndSex}</span>
+                  <div role="cell" className={clinicalStyles.rosterColPlan}>
+                    {ended ? (
+                      <span className={clinicalStyles.statePill} data-tone="gold">
+                        <CheckCircle2 size={12} aria-hidden="true" />
+                        <span>สิ้นสุดการรักษา</span>
+                      </span>
+                    ) : patient.activePlanName ? (
+                      <span className={clinicalStyles.planTagPill} title={patient.activePlanName}>
+                        {patient.activePlanName}
+                      </span>
+                    ) : (
+                      <span className={clinicalStyles.statePill} data-tone="danger">
+                        ยังไม่มีแผน
+                      </span>
+                    )}
                   </div>
-                  <div className="row-col col-session">
-                    <span>{sessionText}</span>
+                  <div role="cell" className={clinicalStyles.rosterStatusCell}>
+                    <span
+                      className={clinicalStyles.statePill}
+                      data-tone={
+                        ended
+                          ? "gold"
+                          : inactive
+                            ? "danger"
+                            : daysAgo !== null && daysAgo <= 1
+                              ? "emerald"
+                              : "blue"
+                      }
+                    >
+                      {statusHeadline}
+                    </span>
+                    <span className={clinicalStyles.rosterStatusSub}>{statusSubtext}</span>
                   </div>
-                  <div className="row-col col-updated">
-                    <span>{lastUpdateText}</span>
-                  </div>
-                  <div className="row-col col-action">
+                  <div role="cell" className={clinicalStyles.rosterColAction}>
                     <Link
-                      className="doctor-overview-action"
+                      className={clinicalStyles.detailCta}
                       href={`/doctor/patients/${patient.patient_id}`}
                     >
                       <span>ตรวจสอบ</span>
-                      <ArrowRight size={16} aria-hidden="true" />
+                      <ArrowRight size={15} aria-hidden="true" />
                     </Link>
                   </div>
                 </article>
@@ -250,7 +450,30 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
           </div>
         )}
 
-        <div className="doctor-overview-footer">
+        {/* Clean Table Footer: Range summary + Rows per page + Pagination */}
+        <div className={clinicalStyles.rosterFooter}>
+          <div className={clinicalStyles.rosterFooterLeft}>
+            <span className={clinicalStyles.rosterRangeText}>
+              {filtered.length > 0
+                ? `แสดง ${startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)} จาก ${filtered.length} ราย`
+                : "0 รายการ"}
+            </span>
+            <label className={clinicalStyles.rosterPageSizeSelect}>
+              <span>ต่อหน้า</span>
+              <select
+                value={pageSize}
+                onChange={e => updatePageSize(Number(e.target.value))}
+                aria-label="จำนวนรายชื่อต่อหน้า"
+              >
+                {PAGE_SIZE_OPTIONS.map(opt => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           <div className="doctor-overview-pagination">
             <button
               type="button"
@@ -277,7 +500,7 @@ export function DoctorPatientList({ patients }: { patients: DoctorPatient[] }) {
                   <span key={`ellipsis-${idx}`} className="page-ellipsis" aria-hidden="true">
                     ...
                   </span>
-                )
+                ),
               )}
             </div>
 
@@ -319,15 +542,51 @@ export function DoctorPatientConnected({ data, templates, planOnly = false }: { 
   const router = useRouter(); const profile = data.profile;
   const [notes, setNotes] = useState(profile.medical_notes || ""); const [templateId, setTemplateId] = useState(String(data.plan?.templateId || ""));
   const [status, setStatus] = useState(""); const [busy, setBusy] = useState(false);
+  const [endModalOpen, setEndModalOpen] = useState(false);
+  const [endError, setEndError] = useState("");
+  const endDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = endDialogRef.current;
+    if (!dialog) return;
+    if (endModalOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [endModalOpen]);
+
   async function write(plan: boolean) {
     if (busy) return; setBusy(true); setStatus("");
     try { await submit(`/api/doctor/patients/${profile.patient_id}`, plan ? "POST" : "PATCH", plan ? { templateId: Number(templateId) } : { medicalNotes: notes }); setStatus("บันทึกแล้ว"); router.refresh(); }
     catch (error) { setStatus(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้"); } finally { setBusy(false); }
   }
+
+  async function confirmEndTreatment() {
+    if (busy) return;
+    setBusy(true);
+    setEndError("");
+    setStatus("");
+    try {
+      await submit(`/api/doctor/patients/${profile.patient_id}`, "PATCH", { treatmentStatus: "ended" });
+      setEndModalOpen(false);
+      setStatus("อัปเดตสถานะเป็นสิ้นสุดการรักษาแล้ว · ผู้ป่วยจะไม่แสดงในรายการแจ้งเตือนขาดการฝึก");
+      router.refresh();
+    } catch (error) {
+      setEndError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <>
-      <PageHeading title={profile.full_name} subtitle={`HN ${profile.hn || "-"}`} back="/doctor" />
-      <ConnectedPatientTabs id={profile.patient_id} />
+    <div className={clinicalStyles.page}>
+      <DoctorPatientHeader
+        profile={profile}
+        plan={data.plan}
+        treatmentStatus={data.treatmentStatus}
+        activeTab={planOnly ? "plan" : "profile"}
+      />
       {!planOnly && (
         <>
           <dl className="profile-grid">
@@ -341,75 +600,281 @@ export function DoctorPatientConnected({ data, templates, planOnly = false }: { 
           </form>
         </>
       )}
-      <section className="doctor-plan-view-card">
-        <div className="doctor-plan-header">
-          <div>
-            <span className="doctor-plan-badge">
-              <ClipboardList size={16} /> แผนที่กำลังใช้งาน
-            </span>
-            <h2 className="doctor-plan-title">{data.plan ? data.plan.name : "ยังไม่มีแผนการฝึก"}</h2>
-            {data.plan?.startsAt && (
-              <p className="doctor-plan-date">
-                เริ่มใช้งาน: {new Date(data.plan.startsAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })}
+      {/* Card 1: Active Plan Summary & Prescription Cards */}
+      <section className={clinicalStyles.sectionCard} aria-labelledby="patient-active-plan-heading">
+        <div className={clinicalStyles.sectionHead}>
+          <div className={clinicalStyles.sectionTitleGroup}>
+            <div className={clinicalStyles.sectionTitleRow}>
+              <h2 id="patient-active-plan-heading">
+                <ClipboardList size={19} aria-hidden="true" />
+                <span>
+                  {data.plan
+                    ? data.plan.name.replace(/^DEMO\s+/, "")
+                    : data.treatmentStatus === "ended"
+                      ? "สิ้นสุดการรักษาแล้ว"
+                      : "ยังไม่ได้มอบหมายแผนการฝึก"}
+                </span>
+              </h2>
+              {data.plan ? (
+                <span className={clinicalStyles.statePill} data-tone="emerald">
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                  <span>แผนที่กำลังใช้งาน</span>
+                </span>
+              ) : data.treatmentStatus === "ended" ? (
+                <span className={clinicalStyles.statePill} data-tone="gold">
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                  <span>สิ้นสุดการรักษา</span>
+                </span>
+              ) : (
+                <span className={clinicalStyles.statePill} data-tone="danger">
+                  <span>รอมอบหมายแผน</span>
+                </span>
+              )}
+            </div>
+            {data.plan?.startsAt ? (
+              <p className={clinicalStyles.sectionSub}>
+                เริ่มใช้งาน: {formatThaiDate(data.plan.startsAt)} · ทั้งหมด {data.plan.items.length} ท่าฝึก
               </p>
+            ) : data.treatmentStatus === "ended" && data.treatmentEndedAt ? (
+              <p className={clinicalStyles.sectionSub}>
+                ปิดแผนเมื่อ {formatThaiDate(data.treatmentEndedAt)} · ไม่แจ้งเตือนในรายการติดตามผลขาดการฝึก
+              </p>
+            ) : (
+              <p className={clinicalStyles.sectionSub}>เลือกแผนมาตรฐานด้านล่างเพื่อมอบหมายให้ผู้ป่วยเริ่มฝึกฟื้นฟู</p>
             )}
           </div>
+
+          {data.treatmentStatus === "active" && (
+            <button
+              type="button"
+              className={clinicalStyles.secondaryBtn}
+              disabled={busy}
+              onClick={() => { setEndError(""); setEndModalOpen(true); }}
+            >
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>สิ้นสุดการรักษา</span>
+            </button>
+          )}
         </div>
 
-        {data.plan ? (
-          <div className="doctor-plan-items-grid">
-            {data.plan.items.map(item => (
-              <div key={item.id} className="doctor-plan-item-card">
-                <h3 className="doctor-plan-item-name">{item.exercise.name}</h3>
-                <div className="doctor-plan-item-tags">
-                  <span className="doctor-plan-tag">{item.targetSets} เซต × {item.targetReps} ครั้ง</span>
-                  <span className="doctor-plan-tag">{item.sessionsPerDay} รอบ/วัน</span>
-                  <span className="doctor-plan-tag">{item.schedule === "daily" ? "ทุกวัน" : `วัน ${item.weekdays.join(", ")}`}</span>
+        {data.plan && data.plan.items.length > 0 ? (
+          <div className={clinicalStyles.templateExerciseGrid}>
+            {data.plan.items.map(item => {
+              const sideText =
+                item.side === "both"
+                  ? "ทั้งสองข้าง"
+                  : item.side === "left"
+                    ? "ข้างซ้าย"
+                    : item.side === "right"
+                      ? "ข้างขวา"
+                      : "ไม่แยกข้าง";
+              const totalDailySets = item.targetSets * item.sessionsPerDay * (item.side === "both" ? 2 : 1);
+              const isAiReady =
+                item.exercise.code === "seated-leg-raise" || item.exercise.code === "demo-knee-extension";
+              return (
+                <div key={item.id} className={clinicalStyles.templateExerciseTile}>
+                  <div className={clinicalStyles.templateExerciseTileHead}>
+                    <strong>{item.exercise.name}</strong>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                      {isAiReady && (
+                        <span className={clinicalStyles.aiReadyPill}>
+                          <Sparkles size={11} aria-hidden="true" />
+                          <span>AI พร้อม</span>
+                        </span>
+                      )}
+                      <span className={clinicalStyles.sidePill}>{sideText}</span>
+                    </div>
+                  </div>
+                  <p className={clinicalStyles.templateExerciseSpec}>
+                    <span>{item.targetSets} เซต × {item.targetReps} ครั้ง</span>
+                    <span aria-hidden="true">·</span>
+                    <span>วันละ {item.sessionsPerDay} รอบ</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{item.schedule === "daily" ? "ทุกวัน" : `วัน ${item.weekdays.join(", ")}`}</span>
+                    <span aria-hidden="true">·</span>
+                    <strong>รวม {totalDailySets} เซต/วัน</strong>
+                  </p>
+                  {item.instructions?.trim() && (
+                    <p className={clinicalStyles.templateExerciseNote}>{item.instructions.trim()}</p>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
+          </div>
+        ) : data.treatmentStatus === "ended" ? (
+          <div className={clinicalStyles.emptyPanel}>
+            <strong>ผู้ป่วยรายนี้สิ้นสุดการรักษาแล้ว</strong>
+            <p>สามารถเลือกแผนมาตรฐานด้านล่างได้ทุกเมื่อหากต้องการกลับมาเริ่มการฟื้นฟูรอบใหม่</p>
           </div>
         ) : (
-          <p className="muted" style={{ padding: "16px 0" }}>ยังไม่มีแผนการฝึกที่เปิดใช้งาน</p>
+          <div className={clinicalStyles.emptyPanel}>
+            <strong>ยังไม่มีแผนการฝึกที่เปิดใช้งาน</strong>
+            <p>เลือกแผนมาตรฐานด้านล่างเพื่อมอบหมายแผนการฝึกให้ผู้ป่วยรายนี้</p>
+          </div>
         )}
+      </section>
 
-        {data.plan && <DoctorPlanCriteriaEditor patientId={profile.patient_id} items={data.plan.items} />}
+      {/* Card 2: Per-Patient Angle Criteria */}
+      {data.plan && <DoctorPlanCriteriaEditor patientId={profile.patient_id} items={data.plan.items} />}
 
-        <div className="doctor-plan-assign-box">
-          <h3 className="doctor-plan-assign-title">มอบหมายแผนการฝึกกลาง</h3>
-          <p className="muted" style={{ fontSize: "0.875rem", marginBottom: "16px" }}>
-            เลือกแผนการฝึกมาตรฐานจากระบบเพื่อมอบหมายให้กับผู้ป่วยรายนี้
-          </p>
-          <form className="doctor-plan-assign-form" onSubmit={event => { event.preventDefault(); write(true); }}>
-            <div className="doctor-plan-select-wrap">
-              <select
-                value={templateId}
-                onChange={event => setTemplateId(event.target.value)}
-                required
-                className="doctor-plan-select"
-                aria-label="เลือกแผนกลาง"
-              >
-                <option value="">-- เลือกแผนการฝึกกลาง --</option>
-                {templates.map(template => (
-                  <option key={template.id} value={template.id}>
-                    {template.name_th} v{template.version_number}
-                  </option>
-                ))}
-              </select>
+      {/* Card 3: Assign / Switch Central Rehabilitation Template (Interactive Preview Cards) */}
+      <section className={clinicalStyles.sectionCard} aria-labelledby="assign-plan-heading">
+        <div className={clinicalStyles.sectionHead}>
+          <div className={clinicalStyles.sectionTitleGroup}>
+            <div className={clinicalStyles.sectionTitleRow}>
+              <h2 id="assign-plan-heading">
+                <ClipboardList size={19} aria-hidden="true" />
+                <span>{data.treatmentStatus === "ended" ? "เริ่มแผนการฟื้นฟูใหม่" : "เปลี่ยน / มอบหมายแผนการฝึกกลาง"}</span>
+              </h2>
+              <span className={clinicalStyles.countPill}>{templates.length} แผนพร้อมใช้</span>
             </div>
-            <button className="command primary" disabled={busy || !templateId}>
-              <Save size={18} />
+            <p className={clinicalStyles.sectionSub}>
+              เลือกแม่แบบแผนฟื้นฟูมาตรฐานเพื่อตรวจสอบรายการท่าและมอบหมายให้ผู้ป่วยรายนี้
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={event => { event.preventDefault(); write(true); }} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          {templates.length === 0 ? (
+            <div className={clinicalStyles.emptyPanel}>
+              <strong>ยังไม่มีแผนการฝึกกลางในระบบ</strong>
+              <p>สร้างแผนกลางได้ที่เมนู &ldquo;แผนกลาง&rdquo; เพื่อนำมามอบหมายให้ผู้ป่วย</p>
+            </div>
+          ) : (
+            <div className={clinicalStyles.planTemplateGrid} role="radiogroup" aria-label="เลือกแผนการฝึกกลาง">
+              {templates.map(template => {
+                const isSelected = templateId === String(template.id);
+                const isCurrent = data.plan?.templateId === template.id;
+                const cleanName = template.name_th.replace(/^DEMO\s+/, "");
+                const cleanDesc = template.description?.replace(/^สังเคราะห์ ไม่ใช่แผนรักษา\n/, "").trim();
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={clinicalStyles.planTemplateOption}
+                    data-selected={isSelected || undefined}
+                    onClick={() => setTemplateId(String(template.id))}
+                  >
+                    <div className={clinicalStyles.planTemplateOptionHead}>
+                      <strong>{cleanName}</strong>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                        <span className={clinicalStyles.modulePill}>v.{template.version_number}</span>
+                        {isCurrent && (
+                          <span className={clinicalStyles.statePill} data-tone="emerald">
+                            <Check size={11} strokeWidth={2.8} aria-hidden="true" />
+                            <span>แผนปัจจุบัน</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {cleanDesc && <p className={clinicalStyles.planTemplateDesc}>{cleanDesc}</p>}
+                    <div className={clinicalStyles.planTemplateExList}>
+                      {template.exercises.map(ex => (
+                        <span key={ex.id} className={clinicalStyles.planTemplateExChip}>
+                          {ex.exercise.name_th} ({ex.target_sets}×{ex.target_reps_per_set})
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className={clinicalStyles.planAssignFooter}>
+            <p className={clinicalStyles.sectionSub} style={{ margin: 0 }}>
+              หากผู้ป่วยมีรายการฝึกของวันนี้แล้ว แผนใหม่จะเริ่มมีผลในวันถัดไปโดยไม่แก้ไขผลเดิม
+            </p>
+            <button type="submit" className={clinicalStyles.primaryBtn} disabled={busy || !templateId}>
+              <Save size={16} aria-hidden="true" />
               <span>{busy ? "กำลังบันทึก…" : "ใช้แผนนี้กับผู้ป่วย"}</span>
             </button>
-          </form>
-          <p className="muted" style={{ fontSize: "0.8125rem", marginTop: "12px" }}>
-            * ถ้ามีรายการของวันนี้แล้ว แผนใหม่จะเริ่มในวันถัดไป โดยไม่แก้ไขเป้าหมายหรือผลเดิม
-          </p>
-        </div>
+          </div>
+        </form>
       </section>
-      {status && <p role="status" className="notice">{status}</p>}
+
+      {status && (
+        <div className={clinicalStyles.chartNoteBanner} role="status">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>{status}</span>
+        </div>
+      )}
       {!planOnly && <ResultsHistory sessions={data.sessions} base={`/doctor/patients/${profile.patient_id}`} />}
-    </>
+
+      <dialog
+        ref={endDialogRef}
+        className={clinicalStyles.confirmDialog}
+        aria-labelledby="plan-end-treatment-title"
+        onCancel={event => {
+          event.preventDefault();
+          if (!busy) setEndModalOpen(false);
+        }}
+        onClick={event => {
+          if (event.target === endDialogRef.current && !busy) setEndModalOpen(false);
+        }}
+      >
+        <header className={clinicalStyles.confirmDialogHeader} data-tone="gold">
+          <div>
+            <h2 id="plan-end-treatment-title">ยืนยันการสิ้นสุดการรักษา</h2>
+            <p>ปิดแผนการฝึกปัจจุบันและนำออกจากรายการแจ้งเตือนติดตามผล</p>
+          </div>
+          <button
+            type="button"
+            className={clinicalStyles.dialogCloseBtn}
+            aria-label="ปิดหน้าต่าง"
+            disabled={busy}
+            onClick={() => setEndModalOpen(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className={clinicalStyles.confirmDialogBody}>
+          <div className={clinicalStyles.confirmTargetCard}>
+            <strong>{profile.full_name}</strong>
+            <span>HN {profile.hn || "-"} {data.plan ? `· แผนปัจจุบัน: ${data.plan.name}` : ""}</span>
+          </div>
+
+          <div className={clinicalStyles.confirmInfoBox}>
+            <Info size={16} aria-hidden="true" />
+            <div>
+              <p>
+                เมื่อยืนยัน ผู้ป่วยรายนี้จะถูกเปลี่ยนสถานะเป็น <strong>สิ้นสุดการรักษา</strong> และจะไม่ถูกแจ้งเตือนในรายการ
+                &ldquo;ขาดการฝึกเกิน 7 วัน&rdquo; โดยประวัติการฝึกเดิมยังคงอยู่ครบถ้วน
+              </p>
+            </div>
+          </div>
+
+          {endError && (
+            <p className="error-text" role="alert" style={{ margin: 0 }}>
+              {endError}
+            </p>
+          )}
+
+          <div className={clinicalStyles.confirmDialogFooter}>
+            <button
+              type="button"
+              className={clinicalStyles.secondaryBtn}
+              disabled={busy}
+              onClick={() => setEndModalOpen(false)}
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="button"
+              className={clinicalStyles.goldSolidBtn}
+              disabled={busy}
+              onClick={confirmEndTreatment}
+            >
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>{busy ? "กำลังบันทึก…" : "ยืนยันสิ้นสุดการรักษา"}</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </div>
   );
 }
 type Item = { exerciseId: number; side: string | null; sets: number; reps: number; frequency: number; schedule: string; weekdays: number[]; instructions: string };

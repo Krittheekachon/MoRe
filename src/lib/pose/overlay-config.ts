@@ -17,7 +17,7 @@ export const poseOverlayConfig = {
   // Bright fills with dark outlines remain visible on light/dark camera scenes.
   statusColors: {
     "invalid-start": "#ff5252",
-    ready: "#ffdf32",
+    ready: "#38bdf8",
     "target-reached": "#31e981",
     "tracking-lost": "#b0b8c4",
   },

@@ -24,15 +24,19 @@ For initial first-time server installation, see [`docs/ubuntu-ci-cd-setup.md`](u
 ## 2. Normal Day-to-Day Operations
 
 ### Deploy New Code (From Anywhere — No VPN Required)
+Work on a feature/fix branch and open a Pull Request into `main` (protect `main` in GitHub Settings to block accidental direct pushes):
 ```bash
+git checkout -b feat/your-change
 git add <files>
 git commit -m "feat: describe your change"
-git push origin main
+git push -u origin feat/your-change
+# Open PR -> wait for green CI -> Merge into main
 ```
 GitHub Actions automatically runs:
-1. **CI** (`tsc --noEmit`, `eslint`, 2,018 pose/audio unit tests, build check)
-2. **Build & Push** (builds `runner` + `migrator` Docker images → pushes to GHCR)
-3. **Deploy** (self-hosted runner on `server4` pulls immutable `sha-<commit>` images, runs Prisma migrations + catalog seed, restarts `web`, verifies HTTP 200)
+0. **Detect Changes** (`scripts/ci-detect-changes.sh`): docs/text-only changes (`docs/**`, `**/*.md`, `.agents/**`) pass CI in seconds and skip Docker rebuilds/deploy; test-only changes run CI and skip deploy.
+1. **CI** (`tsc --noEmit`, `eslint`, pose/audio/IMU unit tests, `next build`)
+2. **Build & Push** (selectively rebuilds only changed Docker targets — `web`, `migrator`, `imu` — and aliases unchanged `:latest` images to `:sha-<commit>` in GHCR without rebuilding)
+3. **Deploy** (self-hosted runner on `server4` pulls immutable `sha-<commit>` images, **takes an automatic pre-deploy DB backup**, runs Prisma migrations + catalog seed, restarts `web` + `imu`, verifies HTTP 200)
 
 ### Check Running Status & Logs (on `server4`)
 ```bash
@@ -200,4 +204,4 @@ cd /srv/more && IMAGE_TAG="$(cat .last-deployed-tag)" docker compose -f compose.
 3. **Never delete `more_pgdata` volume** (`docker compose down -v` is forbidden in production).
 4. **Shared Lab Server Etiquette (`server4`):** Other research projects (e.g., Hyperledger Fabric) share this host. Only manage containers through `cd /srv/more && docker compose -f compose.prod.yml ...` — never stop/remove containers belonging to other projects.
 5. **Doctor Credentials:** Replace any temporary test password (e.g., `12345678`) via `/doctor/change-password` before clinical or patient testing.
-6. **Self-Hosted Runner Safety:** Keep the `deploy` job restricted to `push` on `main` (never `pull_request`) and keep the repository private or protect `main`.
+6. **Self-Hosted Runner & Branch Protection Safety:** Keep the `deploy` job restricted to `push` on `main` (never `pull_request`), keep the repository private, and protect `main` in GitHub (**Settings → Branches → Branch protection rules → `main`**): require a Pull Request before merging, require status check **`CI (Typecheck, Lint, Unit Tests, Build)`**, and disallow force pushes.

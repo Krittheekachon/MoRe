@@ -1,10 +1,10 @@
 import { parseAudioEnabled, parseVoice } from "@/lib/audio/catalog";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import "@fontsource/anuphan/400.css";
-import "@fontsource/anuphan/500.css";
-import "@fontsource/anuphan/600.css";
-import "@fontsource/anuphan/700.css";
+import "@fontsource/sarabun/400.css";
+import "@fontsource/sarabun/500.css";
+import "@fontsource/sarabun/600.css";
+import "@fontsource/sarabun/700.css";
 import "@fontsource/ibm-plex-sans-thai/thai-400.css";
 import "@fontsource/ibm-plex-sans-thai/thai-500.css";
 import "@fontsource/ibm-plex-sans-thai/thai-600.css";
@@ -18,6 +18,7 @@ import "./system.css";
 import "./logo.css";
 import { DemoProvider } from "@/components/app/demo-provider";
 import { DisplaySettingsProvider } from "@/components/app/display-settings";
+import { RehabBackdrop } from "@/components/ui/rehab-backdrop";
 import { fontSizeCookie, parseFontSize, themeCookie, parseTheme } from "@/lib/display-settings";
 
 export const metadata: Metadata = {
@@ -35,7 +36,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // server/pre-hydration DOM comparison in test-plan-hydration-browser.js.
   return (
     <html lang="th" data-size={initialSize} data-theme={initialTheme} className="h-full antialiased" suppressHydrationWarning>
-      <body className="min-h-full flex flex-col"><DisplaySettingsProvider initialSize={initialSize} initialTheme={initialTheme} initialAudioEnabled={parseAudioEnabled(preferences.get("more-audio-enabled")?.value)} initialVoice={parseVoice(preferences.get("more-audio-voice")?.value)}><DemoProvider>{children}</DemoProvider></DisplaySettingsProvider></body>
+      <body className="min-h-full flex flex-col"><RehabBackdrop /><DisplaySettingsProvider initialSize={initialSize} initialTheme={initialTheme} initialAudioEnabled={parseAudioEnabled(preferences.get("more-audio-enabled")?.value)} initialVoice={parseVoice(preferences.get("more-audio-voice")?.value)}><DemoProvider>{children}</DemoProvider></DisplaySettingsProvider></body>
     </html>
   );
 }

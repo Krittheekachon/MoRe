@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force_rebuild_all:
+        description: "Force rebuild all 3 Docker images (web, migrator, imu)"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,41 +18,106 @@ concurrency:
 
 jobs:
   # ----------------------------------------------------------------------------
-  # Stage 1: CI — verify TypeScript, ESLint, pose/audio unit tests, and build
+  # Stage 0: Detect changed paths (skip docs/text-only builds & unchanged images)
+  # ----------------------------------------------------------------------------
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      run_ci: ${{ steps.detect.outputs.run_ci }}
+      web: ${{ steps.detect.outputs.web }}
+      migrator: ${{ steps.detect.outputs.migrator }}
+      imu: ${{ steps.detect.outputs.imu }}
+      deploy_files: ${{ steps.detect.outputs.deploy_files }}
+      should_deploy: ${{ steps.detect.outputs.should_deploy }}
+    steps:
+      - name: Checkout repository history for diff
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_REBUILD_ALL: ${{ inputs.force_rebuild_all }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$FORCE_REBUILD_ALL" == "false" ]]; then
+              {
+                echo "run_ci=true"
+                echo "web=false"
+                echo "migrator=false"
+                echo "imu=false"
+                echo "deploy_files=true"
+                echo "should_deploy=true"
+              } >> "$GITHUB_OUTPUT"
+            else
+              bash scripts/ci-detect-changes.sh --all >> "$GITHUB_OUTPUT"
+            fi
+          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
+            bash scripts/ci-detect-changes.sh --diff "$PR_BASE" "$PR_HEAD" --triple-dot >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/ci-detect-changes.sh --diff "$PUSH_BEFORE" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  # ----------------------------------------------------------------------------
+  # Stage 1: CI — verify TypeScript, ESLint, pose/audio/IMU unit tests, and build
+  # Always completes cleanly (green) on docs/text-only PRs so GitHub Branch
+  # Protection Required Status Checks never hang.
   # ----------------------------------------------------------------------------
   ci:
     name: CI (Typecheck, Lint, Unit Tests, Build)
+    needs: changes
     runs-on: ubuntu-latest
     env:
       # Placeholder URL for Prisma client generation and static build only; CI does not connect to a live DB.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/more?schema=public
       MORE_DEMO_MODE: "0"
     steps:
+      - name: Skip heavy CI for docs/text-only changes
+        if: needs.changes.outputs.run_ci != 'true'
+        run: echo "Only docs/text/agent metadata changed — skipping heavy CI checks."
+
       - name: Checkout repository
+        if: needs.changes.outputs.run_ci == 'true'
         uses: actions/checkout@v4
 
       - name: Setup Node.js 22
+        if: needs.changes.outputs.run_ci == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
+        if: needs.changes.outputs.run_ci == 'true'
         run: npm ci
 
       - name: Generate Prisma client
+        if: needs.changes.outputs.run_ci == 'true'
         run: npx --no-install prisma generate --config prisma7.config.ts
 
       - name: Generate Next.js route types
+        if: needs.changes.outputs.run_ci == 'true'
         run: npx --no-install next typegen
 
       - name: TypeScript typecheck
+        if: needs.changes.outputs.run_ci == 'true'
         run: npx --no-install tsc --noEmit
 
       - name: ESLint
+        if: needs.changes.outputs.run_ci == 'true'
         run: npm run lint
 
       - name: Run pose, audio, and IMU protocol unit tests
+        if: needs.changes.outputs.run_ci == 'true'
         run: |
           node scripts/test-pose-engines.mjs
           node scripts/test-knee-flexion.mjs
@@ -59,16 +129,22 @@ jobs:
           node scripts/test-imu-protocol.mjs
 
       - name: Production build check
+        if: needs.changes.outputs.run_ci == 'true'
         run: npm run build
 
   # ----------------------------------------------------------------------------
   # Stage 2: Build & Push Docker Images to GitHub Container Registry (GHCR)
+  # Only rebuilds images whose inputs actually changed; unchanged images are
+  # re-tagged from :latest to :sha-<commit> in ~1s (with automatic build fallback
+  # if :latest does not yet exist in GHCR).
   # ----------------------------------------------------------------------------
   build-and-push:
     name: Build & Push Docker Images (GHCR)
-    needs: ci
-    # Only publish images from main (never from untrusted PRs).
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    needs: [changes, ci]
+    # Only publish images from main when runtime/deploy files changed (never from untrusted PRs).
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.should_deploy == 'true')
+      || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -98,7 +174,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # --- Web runner image ---
+      - name: Reuse unchanged web image (re-tag :latest -> :sha)
+        id: reuse-web
+        if: needs.changes.outputs.web != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "${IMAGE}:latest" >/dev/null 2>&1; then
+            echo "Web inputs unchanged — aliasing ${IMAGE}:latest -> ${IMAGE}:${IMAGE_TAG}"
+            docker buildx imagetools create --tag "${IMAGE}:${IMAGE_TAG}" "${IMAGE}:latest"
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Existing ${IMAGE}:latest not found in GHCR — falling back to full build."
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push web runner image
+        if: needs.changes.outputs.web == 'true' || steps.reuse-web.outputs.needs_build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -111,7 +206,26 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
+      # --- Migrator image ---
+      - name: Reuse unchanged migrator image (re-tag :migrator-latest -> :migrator-sha)
+        id: reuse-migrator
+        if: needs.changes.outputs.migrator != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "${IMAGE}:migrator-latest" >/dev/null 2>&1; then
+            echo "Migrator inputs unchanged — aliasing ${IMAGE}:migrator-latest -> ${IMAGE}:migrator-${IMAGE_TAG}"
+            docker buildx imagetools create --tag "${IMAGE}:migrator-${IMAGE_TAG}" "${IMAGE}:migrator-latest"
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Existing ${IMAGE}:migrator-latest not found in GHCR — falling back to full build."
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push migrator image
+        if: needs.changes.outputs.migrator == 'true' || steps.reuse-migrator.outputs.needs_build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -124,7 +238,26 @@ jobs:
           cache-from: type=gha,scope=migrator
           cache-to: type=gha,scope=migrator,mode=max
 
+      # --- IMU WebSocket Acceptor image ---
+      - name: Reuse unchanged IMU image (re-tag :imu-latest -> :imu-sha)
+        id: reuse-imu
+        if: needs.changes.outputs.imu != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "${IMAGE}:imu-latest" >/dev/null 2>&1; then
+            echo "IMU inputs unchanged — aliasing ${IMAGE}:imu-latest -> ${IMAGE}:imu-${IMAGE_TAG}"
+            docker buildx imagetools create --tag "${IMAGE}:imu-${IMAGE_TAG}" "${IMAGE}:imu-latest"
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Existing ${IMAGE}:imu-latest not found in GHCR — falling back to full build."
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push IMU WebSocket Acceptor image
+        if: needs.changes.outputs.imu == 'true' || steps.reuse-imu.outputs.needs_build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -142,14 +275,15 @@ jobs:
   # ----------------------------------------------------------------------------
   deploy:
     name: Deploy to Ubuntu Server (Docker)
-    needs: build-and-push
+    needs: [changes, build-and-push]
     # Safety gate:
     # 1. Never runs on pull_request.
-    # 2. Stays cleanly skipped until you set repository variable ENABLE_UBUNTU_DEPLOY=true
-    #    after registering your Ubuntu self-hosted runner.
+    # 2. Skipped when only docs/text/tests changed.
+    # 3. Stays cleanly skipped until repository variable ENABLE_UBUNTU_DEPLOY=true is set.
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_UBUNTU_DEPLOY == 'true')
-      || (github.event_name == 'workflow_dispatch' && vars.ENABLE_UBUNTU_DEPLOY == 'true')
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.should_deploy == 'true')
+      || github.event_name == 'workflow_dispatch')
+      && vars.ENABLE_UBUNTU_DEPLOY == 'true'
     runs-on: [self-hosted, linux, more-ubuntu]
     environment: production
     permissions:
@@ -184,7 +318,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull immutable images, migrate DB, and restart web container
+      - name: Pull immutable images, backup DB, migrate DB, and restart services
         env:
           APP_DIR: ${{ vars.UBUNTU_APP_DIR || '/srv/more' }}
           MORE_IMAGE: ${{ needs.build-and-push.outputs.image }}

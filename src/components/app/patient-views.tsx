@@ -4,15 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { accountRequest } from "@/lib/account-client";
 import { calculateAge, dateInThailand } from "@/lib/birth-date";
-import { ArrowRight, ChevronRight, ChevronDown, CalendarDays, Save, Video, UserRound, KeyRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, CalendarDays, Save, Trash2, Upload, Video, UserRound, KeyRound, Pencil, Phone, HeartPulse, ShieldCheck, Stethoscope } from "lucide-react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { exercises, demoDate, dateLabel, ageOn, sexLabel, strokeLabel, type PatientProfile, type ExerciseId } from "@/lib/demo-data";
 import { useDemo } from "./demo-provider";
 import { PageHeading, EmptyState } from "./shell";
 import passwordStyles from "./change-password.module.css";
 import profileEditStyles from "./profile-edit.module.css";
+import profileStyles from "./patient-profile.module.css";
 import { FormField } from "@/components/ui/form-field";
-import { DisplayMenu, DisplaySettings } from "./display-settings";
 
 export function ExerciseCards({ all = false, compact = false }: { all?: boolean; compact?: boolean }) {
   const { dailyPlans, sets } = useDemo();
@@ -54,7 +54,7 @@ export function PatientHome({ patient }: { patient?: PatientProfile }) {
     return { date, day: day.getUTCDate(), label: ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][day.getUTCDay()], count: sets.filter(s => s.patient_id === "1" && s.local_date === date).length };
   });
   return <>
-    <PageHeading title="หน้าหลัก" subtitle={dateLabel(demoDate)}><DisplaySettings /></PageHeading>
+    <PageHeading title="หน้าหลัก" subtitle={dateLabel(demoDate)} />
     <PatientBanner accountProfile={patient} />
     <p className="notice">แผนฝึกและผลฝึกด้านล่างเป็นข้อมูลตัวอย่าง ยังไม่ได้เชื่อมฐานข้อมูล</p>
     {JSON.stringify(plans["1"]) !== JSON.stringify(plan) && <p className="notice">ปรับแผนใหม่แล้ว รายการฝึกประจำวันที่ {dateLabel(demoDate)} ยังใช้เป้าหมายเดิม</p>}
@@ -81,7 +81,7 @@ export function PatientHome({ patient }: { patient?: PatientProfile }) {
     </>}
   </>;
 }
-export function PatientExercises() { return <><PageHeading title="แผนการฝึก" subtitle={dateLabel(demoDate)}><div className="exercise-heading-actions"><Link className="command" href="/patient/plan">จัดการแผน</Link><DisplayMenu navigation /></div></PageHeading><PatientBanner /><div className="section-heading"><h2>เป้าหมายวันนี้</h2></div><ExerciseCards all /></>; }
+export function PatientExercises() { return <><PageHeading title="แผนการฝึก" subtitle={dateLabel(demoDate)}><div className="exercise-heading-actions"><Link className="command" href="/patient/plan">จัดการแผน</Link></div></PageHeading><PatientBanner /><div className="section-heading"><h2>เป้าหมายวันนี้</h2></div><ExerciseCards all /></>; }
 
 export function ExerciseGuide({ id }: { id: ExerciseId }) {
   const exercise = exercises.find(e => e.id === id)!;
@@ -116,17 +116,138 @@ export function ProgressCalendar() {
 }
 export function ProfileView({ profile }: { profile: PatientProfile }) {
   const initial = Array.from(profile.full_name.trim())[0] || "?";
-  return <div className="patient-profile-page"><PageHeading title="โปรไฟล์และข้อมูลส่วนตัว"><Link className="command primary profile-edit-action" href="/patient/profile/edit"><UserRound size={20} aria-hidden="true" />แก้ไขข้อมูลส่วนตัว</Link></PageHeading><p className="profile-intro">ข้อมูลของคุณจะถูกใช้เพื่อปรับแผนการฟื้นฟู</p><div className="profile-sections">
-    <section className="profile-card" aria-label="ข้อมูลส่วนตัว"><header className="profile-identity"><span className="profile-avatar" aria-hidden="true">{initial}</span><div><h2>{profile.full_name}</h2><p>HN: {profile.hn || "ไม่ระบุ"}</p></div></header><dl className="profile-fields"><div><dt>ชื่อ–นามสกุล</dt><dd>{profile.full_name}</dd></div><div><dt>โทรศัพท์</dt><dd>{profile.phone || "ไม่ระบุ"}</dd></div><div><dt>วันเกิด</dt><dd>{profile.date_of_birth ? dateLabel(profile.date_of_birth) : "ไม่ระบุ"}</dd></div><div><dt>อายุ / เพศ</dt><dd>{ageOn(profile.date_of_birth, dateInThailand())} / {sexLabel[profile.sex]}</dd></div></dl></section>
-    <section aria-labelledby="profile-health-title"><h2 className="profile-section-title" id="profile-health-title">ข้อมูลสุขภาพ</h2><div className="profile-card"><dl className="profile-fields"><div><dt>ประเภทโรค</dt><dd>{strokeLabel[profile.stroke_type]}</dd></div><div><dt>วันที่วินิจฉัย</dt><dd>{dateLabel(profile.stroke_diagnosed_on)}</dd></div><div className="profile-field-wide"><dt>โรคประจำตัวอื่น</dt><dd>{profile.other_conditions || "ไม่ระบุ"}</dd></div></dl></div></section>
-    <div className="profile-actions"><div className="profile-settings-list"><DisplaySettings labeled className="profile-setting-item" /><Link className="command profile-setting-item" href="/patient/change-password"><KeyRound size={22} aria-hidden="true" /><span>เปลี่ยนรหัสผ่าน</span><ChevronRight size={20} aria-hidden="true" /></Link></div></div>
-  </div></div>;
+  const ageText = ageOn(profile.date_of_birth, dateInThailand());
+  const sexText = sexLabel[profile.sex];
+  const birthText = profile.date_of_birth ? dateLabel(profile.date_of_birth) : "ไม่ระบุ";
+  const diagnosedText = profile.stroke_diagnosed_on ? dateLabel(profile.stroke_diagnosed_on) : "ไม่ระบุ";
+
+  return (
+    <div className={profileStyles.page}>
+      <header className={profileStyles.head}>
+        <h1>โปรไฟล์และข้อมูลส่วนตัว</h1>
+      </header>
+
+      <section className={profileStyles.hero} aria-label="ข้อมูลประจำตัวผู้ป่วย">
+        <div className={profileStyles.identity}>
+          <span className={profileStyles.avatar} aria-hidden="true">{initial}</span>
+          <div className={profileStyles.identityCopy}>
+            <h2>{profile.full_name}</h2>
+            <div className={profileStyles.pills}>
+              <span className={profileStyles.pill}>HN: {profile.hn || "ไม่ระบุ"}</span>
+              <span className={profileStyles.pill}>{ageText} · {sexText}</span>
+            </div>
+          </div>
+        </div>
+        <Link className={profileStyles.editBtn} href="/patient/profile/edit">
+          <Pencil size={16} strokeWidth={2.2} aria-hidden="true" />
+          <span>แก้ไขข้อมูลส่วนตัว</span>
+        </Link>
+      </section>
+
+      <div className={profileStyles.grid}>
+        <section className={profileStyles.card} aria-labelledby="profile-personal-title">
+          <div className={profileStyles.cardHead}>
+            <h2 id="profile-personal-title" className={profileStyles.cardTitle}>
+              <Phone size={18} aria-hidden="true" />
+              <span>ข้อมูลส่วนตัวและติดต่อ</span>
+            </h2>
+          </div>
+          <dl className={profileStyles.fields}>
+            <div>
+              <dt>วันเกิด</dt>
+              <dd>{birthText}</dd>
+            </div>
+            <div>
+              <dt>อายุ / เพศ</dt>
+              <dd>{ageText} / {sexText}</dd>
+            </div>
+            <div className={profileStyles.wide}>
+              <dt>โทรศัพท์</dt>
+              <dd>{profile.phone || "ไม่ระบุ"}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className={profileStyles.card} aria-labelledby="profile-health-title">
+          <div className={profileStyles.cardHead}>
+            <h2 id="profile-health-title" className={profileStyles.cardTitle}>
+              <HeartPulse size={18} aria-hidden="true" />
+              <span>ข้อมูลสุขภาพ</span>
+            </h2>
+            <span className={profileStyles.readonlyTag}>
+              <Stethoscope size={13} aria-hidden="true" />
+              <span>บันทึกโดยทีมรักษา</span>
+            </span>
+          </div>
+          <dl className={profileStyles.fields}>
+            <div>
+              <dt>ประเภทโรค</dt>
+              <dd>{strokeLabel[profile.stroke_type]}</dd>
+            </div>
+            <div>
+              <dt>วันที่วินิจฉัย</dt>
+              <dd>{diagnosedText}</dd>
+            </div>
+            <div className={profileStyles.wide}>
+              <dt>โรคประจำตัวอื่น</dt>
+              <dd>{profile.other_conditions || "ไม่ระบุ"}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <Link className={profileStyles.security} href="/patient/change-password">
+        <div className={profileStyles.securityLeft}>
+          <span className={profileStyles.securityIcon} aria-hidden="true">
+            <ShieldCheck size={20} strokeWidth={2.1} />
+          </span>
+          <div className={profileStyles.securityCopy}>
+            <strong>เปลี่ยนรหัสผ่าน</strong>
+            <span>ปรับปรุงรหัสผ่านเพื่อความปลอดภัยของบัญชีผู้ป่วย</span>
+          </div>
+        </div>
+        <ChevronRight size={20} aria-hidden="true" />
+      </Link>
+    </div>
+  );
 }
 export function ProfileDetails({ profile }: { profile: PatientProfile }) { return <dl className="data-list"><div><dt>ชื่อ - นามสกุล</dt><dd>{profile.full_name}</dd></div><div><dt>HN</dt><dd>{profile.hn || "ไม่ระบุ"}</dd></div><div><dt>วันเกิด</dt><dd>{profile.date_of_birth ? dateLabel(profile.date_of_birth) : "ไม่ระบุ"}</dd></div><div><dt>อายุ</dt><dd>{ageOn(profile.date_of_birth, dateInThailand())}</dd></div><div><dt>เพศ</dt><dd>{sexLabel[profile.sex]}</dd></div><div><dt>โทรศัพท์</dt><dd>{profile.phone || "ไม่ระบุ"}</dd></div></dl>; }
 export function ProfileEdit({ initialProfile }: { initialProfile: PatientProfile }) {
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile); const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false); const [error, setError] = useState("");
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoNote, setPhotoNote] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
+  function handlePhotoPick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setPhotoNote("กรุณาเลือกไฟล์รูปภาพ (JPG, PNG หรือ WebP)");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPhotoNote("ไฟล์รูปภาพต้องมีขนาดไม่เกิน 5 MB");
+      return;
+    }
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoPreview(URL.createObjectURL(file));
+    setPhotoNote("แสดงตัวอย่างรูปภาพแล้ว · การบันทึกรูปลงฐานข้อมูลรออนุมัติเพิ่มฟิลด์ในระบบ");
+    event.target.value = "";
+  }
+
+  function clearPhoto() {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoPreview(null);
+    setPhotoNote("");
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault(); if (pending) return; setPending(true); setSaved(false); setError("");
     try {
@@ -136,34 +257,96 @@ export function ProfileEdit({ initialProfile }: { initialProfile: PatientProfile
     } catch (cause) { setError(cause instanceof Error ? cause.message : "กรุณาลองใหม่"); }
     finally { setPending(false); }
   }
+
   const age = calculateAge(profile.date_of_birth);
+  const initial = Array.from(profile.full_name.trim())[0] || "?";
+  const diagnosedText = profile.stroke_diagnosed_on ? dateLabel(profile.stroke_diagnosed_on) : "ไม่ระบุ";
+
   return (
     <div className={profileEditStyles.page}>
-      <PageHeading title="แก้ไขข้อมูลส่วนตัว" back="/patient/profile" />
-      <form className={profileEditStyles.card} onSubmit={save}>
-        <div className={profileEditStyles.fields}>
-          <div className={profileEditStyles.fullWidth}><FormField id="edit-full-name" label="ชื่อ - นามสกุล" autoComplete="name" placeholder="เช่น นายสมชาย ใจดี" required maxLength={200} value={profile.full_name} onChange={e => setProfile({ ...profile, full_name: e.target.value })} /></div>
-          <div><FormField id="edit-birth-date" label="วันเดือนปีเกิด" autoComplete="bday" required type="date" max={dateInThailand()} value={profile.date_of_birth} onChange={e => setProfile({ ...profile, date_of_birth: e.target.value })} /><p className={profileEditStyles.age}>อายุ {age === null ? "—" : age} ปี</p></div>
-          <div className="form-field"><label htmlFor="edit-sex">เพศ</label><div className={profileEditStyles.selectWrap}><select id="edit-sex" required value={profile.sex} onChange={e => setProfile({ ...profile, sex: e.target.value })}>
-            {Object.entries(sexLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select><ChevronDown size={20} aria-hidden="true" /></div></div>
-        </div>
-        {error && <p role="alert" className="error-text">{error}</p>}
-        <div className="action-row">
-          <button className="command primary" disabled={pending}>
-            <Save size={18} />
-            <span>{pending ? "กำลังบันทึก…" : "บันทึกข้อมูล"}</span>
-          </button>
-          <Link className="command" href="/patient/profile">ยกเลิก</Link>
-        </div>
-        {saved && <p className="notice" role="status">บันทึกข้อมูลเรียบร้อยแล้ว</p>}
-      </form>
-        <section className={profileEditStyles.card} aria-labelledby="edit-health-title"><h2 id="edit-health-title">ข้อมูลสุขภาพ</h2><p className="muted">ข้อมูลจากแพทย์ · ดูได้อย่างเดียว</p><dl className="profile-fields">
-          <div><dt>ประเภทโรค</dt><dd>{strokeLabel[profile.stroke_type] || "ไม่ระบุ"}</dd></div>
-          <div><dt>วันที่วินิจฉัย</dt><dd>{profile.stroke_diagnosed_on ? dateLabel(profile.stroke_diagnosed_on) : "ไม่ระบุ"}</dd></div>
-          <div className="profile-field-wide"><dt>โรคประจำตัวอื่น</dt><dd>{profile.other_conditions || "ไม่ระบุ"}</dd></div>
-        </dl></section>
+      <header className={profileEditStyles.top}>
+        <Link className={profileEditStyles.back} href="/patient/profile">
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>กลับหน้าโปรไฟล์</span>
+        </Link>
+        <h1>แก้ไขข้อมูลส่วนตัว</h1>
+      </header>
 
+      <div className={profileEditStyles.split}>
+        <form className={profileEditStyles.card} onSubmit={save}>
+          <div className={profileEditStyles.photoBox}>
+            <span className={profileEditStyles.avatar} aria-hidden="true">
+              {photoPreview ? <img src={photoPreview} alt="" /> : initial}
+            </span>
+            <div className={profileEditStyles.photoMeta}>
+              <strong>รูปโปรไฟล์ผู้ป่วย</strong>
+              <span className={profileEditStyles.photoHint}>รองรับไฟล์ JPG, PNG ขนาดไม่เกิน 5 MB</span>
+              <div className={profileEditStyles.photoActions}>
+                <label className={profileEditStyles.uploadBtn}>
+                  <Upload size={15} aria-hidden="true" />
+                  <span>{photoPreview ? "เปลี่ยนรูปภาพ" : "อัปโหลดรูปภาพ"}</span>
+                  <input type="file" accept="image/*" hidden onChange={handlePhotoPick} />
+                </label>
+                {photoPreview && (
+                  <button type="button" className={profileEditStyles.removeBtn} onClick={clearPhoto}>
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>ลบรูป</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          {photoNote && <p className="notice" role="status">{photoNote}</p>}
+
+          <div className={profileEditStyles.fields}>
+            <div className={profileEditStyles.fullWidth}>
+              <FormField id="edit-full-name" label="ชื่อ - นามสกุล" autoComplete="name" placeholder="เช่น นายสมชาย ใจดี" required maxLength={200} value={profile.full_name} onChange={e => setProfile({ ...profile, full_name: e.target.value })} />
+            </div>
+            <div>
+              <FormField id="edit-birth-date" label="วันเดือนปีเกิด" autoComplete="bday" required type="date" max={dateInThailand()} value={profile.date_of_birth} onChange={e => setProfile({ ...profile, date_of_birth: e.target.value })} />
+              <span className={profileEditStyles.agePill}>อายุ {age === null ? "—" : age} ปี</span>
+            </div>
+            <div className="form-field">
+              <label htmlFor="edit-sex">เพศ</label>
+              <div className={profileEditStyles.selectWrap}>
+                <select id="edit-sex" required value={profile.sex} onChange={e => setProfile({ ...profile, sex: e.target.value })}>
+                  {Object.entries(sexLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+                <ChevronDown size={18} aria-hidden="true" />
+              </div>
+            </div>
+          </div>
+
+          {error && <p role="alert" className="error-text">{error}</p>}
+          {saved && <p className="notice" role="status">บันทึกข้อมูลเรียบร้อยแล้ว</p>}
+
+          <div className={profileEditStyles.actions}>
+            <button className="command primary" disabled={pending}>
+              <Save size={18} />
+              <span>{pending ? "กำลังบันทึก…" : "บันทึกข้อมูล"}</span>
+            </button>
+            <Link className="command" href="/patient/profile">ยกเลิก</Link>
+          </div>
+        </form>
+
+        <aside className={profileEditStyles.card} aria-labelledby="edit-health-title">
+          <div className={profileEditStyles.healthHead}>
+            <h2 id="edit-health-title" className={profileEditStyles.healthTitle}>
+              <HeartPulse size={18} aria-hidden="true" />
+              <span>ข้อมูลสุขภาพ</span>
+            </h2>
+            <span className={profileEditStyles.readonly}>
+              <Stethoscope size={13} aria-hidden="true" />
+              <span>บันทึกโดยแพทย์</span>
+            </span>
+          </div>
+          <dl className={profileEditStyles.clinicalList}>
+            <div><dt>ประเภทโรค</dt><dd>{strokeLabel[profile.stroke_type] || "ไม่ระบุ"}</dd></div>
+            <div><dt>วันที่วินิจฉัย</dt><dd>{diagnosedText}</dd></div>
+            <div><dt>โรคประจำตัวอื่น</dt><dd>{profile.other_conditions || "ไม่ระบุ"}</dd></div>
+          </dl>
+        </aside>
+      </div>
     </div>
   );
 }

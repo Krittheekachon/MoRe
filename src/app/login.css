@@ -14,10 +14,11 @@
   min-height: 100dvh;
   padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
   color: var(--auth-text);
-  background: var(--auth-background);
+  background: transparent;
   color-scheme: inherit;
   letter-spacing: 0;
   position: relative;
+  z-index: 1;
 }
 
 .login-content {
@@ -458,7 +459,7 @@ html[data-theme="dark"] .auth-alert-box {
     --auth-primary-text: var(--ui-primary-dark);
     --auth-border: var(--ui-line);
     padding: max(12px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
-    background: var(--auth-background);
+    background: transparent;
   }
 
   .register-content {
@@ -673,7 +674,7 @@ html[data-theme="dark"] .input-shell[data-invalid="true"] { border-color: #ffa7a
 .login-page--doctor {
   display: block;
   padding: 0;
-  background: var(--background);
+  background: transparent;
   overflow-x: clip;
 }
 
@@ -857,11 +858,11 @@ html[data-theme="dark"] .login-page--doctor {
   justify-content: flex-start;
   padding: 30px 20px 40px;
   color: var(--auth-text);
-  background: var(--background);
+  background: transparent;
   --line: var(--ui-line);
 }
 
-.login-page--doctor .auth-form-panel { background: #f3f8fb; }
+.login-page--doctor .auth-form-panel { background: transparent; }
 
 html[data-theme="dark"] .login-page--doctor .auth-form-panel { background: #0a1620; }
 

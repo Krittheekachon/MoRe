@@ -11,6 +11,7 @@ import { AccountError } from "@/lib/account-validation";
 import { trainingId } from "@/lib/training-api";
 import { TrainingFailure } from "@/components/app/training-failure";
 import { calculateAge } from "@/lib/birth-date";
+import { trainingDay } from "@/lib/training-calendar";
 import { DoctorPasswordForm } from "@/components/app/doctor-password-form";
 
 export const metadata = { title: "แพทย์และนักกายภาพ | MoRe" };
@@ -44,13 +45,24 @@ export default async function DoctorPage({ params }: { params: Promise<{ segment
   if (failed) content = <TrainingFailure message="โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่" title="ข้อมูลบุคลากร" back="/doctor" />;
   else if (path === "change-password") content = <DoctorPasswordForm />;
   else if (!path) {
+    const todayDate = trainingDay(new Date()).date;
     const mappedPatients = patients.map(profile => {
       const totalSessions = profile.days.reduce(
         (acc, day) => acc + day.dailyExercises.reduce((sum, de) => sum + de.sessions.length, 0),
         0
       );
+      let activeDaysCount = 0;
+      let latestSessionDateStr: string | null = null;
       let latestDate: Date | null = null;
       for (const day of profile.days) {
+        const dayHasSessions = day.dailyExercises.some(de => de.sessions.length > 0);
+        if (dayHasSessions) {
+          activeDaysCount++;
+          const localStr = day.local_date.toISOString().slice(0, 10);
+          if (!latestSessionDateStr || localStr > latestSessionDateStr) {
+            latestSessionDateStr = localStr;
+          }
+        }
         if (day.last_activity_at && (!latestDate || day.last_activity_at > latestDate)) {
           latestDate = day.last_activity_at;
         }
@@ -66,6 +78,17 @@ export default async function DoctorPage({ params }: { params: Promise<{ segment
 
       const birthDateStr = profile.date_of_birth?.toISOString().slice(0, 10) ?? null;
       const age = birthDateStr ? calculateAge(birthDateStr) : null;
+      const latestPlan = profile.plans[0];
+      const treatmentStatus: "active" | "ended" | "awaiting_plan" =
+        latestPlan?.status === "active"
+          ? "active"
+          : latestPlan?.status === "ended"
+            ? "ended"
+            : "awaiting_plan";
+      const activePlanName =
+        treatmentStatus === "active" && latestPlan
+          ? (latestPlan.sourceTemplate?.name_th || latestPlan.plan_code).replace(/^DEMO\s+/, "")
+          : null;
 
       return {
         patient_id: profile.patient_id,
@@ -75,11 +98,19 @@ export default async function DoctorPage({ params }: { params: Promise<{ segment
         birthDate: birthDateStr,
         age,
         phone: profile.phone,
+        activePlanName,
+        treatmentStatus,
+        treatmentEndedAt:
+          treatmentStatus === "ended" && latestPlan?.updated_at
+            ? latestPlan.updated_at.toISOString()
+            : null,
         sessionCount: totalSessions,
+        activeDaysCount,
+        latestSessionDate: latestSessionDateStr,
         lastUpdated: latestDate ? latestDate.toISOString() : null,
       };
     });
-    content = <DoctorPatientList patients={mappedPatients} />;
+    content = <DoctorPatientList patients={mappedPatients} todayDate={todayDate} />;
   }
   else if (path === "templates") content = <DoctorTemplateListView templates={templates} catalog={catalog} />;
   else if (data && session) content = <DoctorPatientSessionDetailView data={data} sessionId={trainingId(segments[3])} />;

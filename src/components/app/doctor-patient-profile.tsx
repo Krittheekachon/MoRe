@@ -2,29 +2,34 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, ClipboardList, Save, User } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  Info,
+  Save,
+  Stethoscope,
+  X,
+} from "lucide-react";
 import type { staffPatientData } from "@/lib/doctor-service";
 import { calculateAge } from "@/lib/birth-date";
 import { sexLabel as sexLabels, strokeLabel as strokeLabels } from "@/lib/demo-data";
+import { DoctorPatientHeader } from "./doctor-patient-header";
+import styles from "./doctor-clinical.module.css";
 
 type PatientData = Awaited<ReturnType<typeof staffPatientData>>;
 
-const SIDE_LABELS: Record<string, string> = {
-  left: "ข้างซ้าย",
-  right: "ข้างขวา",
-  both: "สองข้าง",
-  none: "ไม่แยกข้าง",
-};
-
-function formatThaiDateShortYear(dateStr: string | null): string {
+function formatThaiDateShort(dateStr: string | null): string {
   if (!dateStr) return "-";
-  const date = new Date(dateStr);
+  const date = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return "-";
   return new Intl.DateTimeFormat("th-TH", {
     day: "numeric",
     month: "short",
-    year: "2-digit",
+    year: "numeric",
     calendar: "buddhist",
     timeZone: "Asia/Bangkok",
   }).format(date);
@@ -32,7 +37,7 @@ function formatThaiDateShortYear(dateStr: string | null): string {
 
 function formatThaiDateFull(dateStr: string | null): string {
   if (!dateStr) return "-";
-  const date = new Date(dateStr);
+  const date = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return "-";
   const formatted = new Intl.DateTimeFormat("th-TH", {
     day: "numeric",
@@ -44,37 +49,73 @@ function formatThaiDateFull(dateStr: string | null): string {
   return formatted.includes("พ.ศ.") ? formatted : formatted.replace(/(\d{4})$/, "พ.ศ. $1");
 }
 
+function formatPostStrokeDuration(diagnosedOn: string | null, today: string): string | null {
+  if (!diagnosedOn) return null;
+  const start = new Date(`${diagnosedOn.slice(0, 10)}T00:00:00Z`);
+  const end = new Date(`${today.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return null;
+  const totalDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+  if (totalDays < 30) return `ระยะหลังเกิดโรค ${totalDays} วัน`;
+  const totalMonths = Math.floor(totalDays / 30);
+  if (totalMonths < 12) return `ระยะหลังเกิดโรค ${totalMonths} เดือน`;
+  const years = Math.floor(totalMonths / 12);
+  const remMonths = totalMonths % 12;
+  return remMonths > 0 ? `ระยะหลังเกิดโรค ${years} ปี ${remMonths} เดือน` : `ระยะหลังเกิดโรค ${years} ปี`;
+}
+
 export function DoctorPatientProfileView({ data }: { data: PatientData }) {
   const router = useRouter();
-  const { profile, plan, sessions } = data;
+  const { profile, plan, sessions, today, treatmentStatus, treatmentEndedAt } = data;
 
   const [notes, setNotes] = useState(profile.medical_notes || "");
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesStatus, setNotesStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [endModalOpen, setEndModalOpen] = useState(false);
+  const [endingTreatment, setEndingTreatment] = useState(false);
+  const [endError, setEndError] = useState("");
+  const endDialogRef = useRef<HTMLDialogElement>(null);
 
-  // Real session metrics aligned with DoctorPatientList (saved sessions count + date bounds)
-  const sessionDates = Array.from(new Set(sessions.map((s) => s.date))).sort();
-  const totalSessions = sessions.length;
-  const startDate = sessionDates[0] || null;
-  const latestDate = sessionDates[sessionDates.length - 1] || null;
+  useEffect(() => {
+    const dialog = endDialogRef.current;
+    if (!dialog) return;
+    if (endModalOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [endModalOpen]);
 
-  // Sex & stroke classification labels (Thai, no raw English DB enums)
+  const summary = useMemo(() => {
+    const uniqueDates = Array.from(new Set(sessions.map(s => s.date))).sort();
+    let reps = 0;
+    let correct = 0;
+    for (const s of sessions) {
+      for (const set of s.sets) {
+        reps += set.repetitions.length;
+        correct += set.repetitions.filter(r => r.correct).length;
+      }
+    }
+    return {
+      activeDays: uniqueDates.length,
+      latestDate: uniqueDates[uniqueDates.length - 1] ?? null,
+      accuracy: reps > 0 ? Math.round((correct / reps) * 100) : null,
+      reps,
+    };
+  }, [sessions]);
+
   const normalizedSex = profile.sex?.trim().toLowerCase() ?? "";
-  const sexLabel = profile.sex ? sexLabels[normalizedSex] || profile.sex : "-";
+  const sexText = profile.sex ? sexLabels[normalizedSex] || profile.sex : "-";
   const normalizedStroke = profile.stroke_type?.trim().toLowerCase() ?? "";
   const strokeText = profile.stroke_type ? strokeLabels[normalizedStroke] || profile.stroke_type : "-";
-
-  // Derived age
   const age = profile.date_of_birth ? calculateAge(profile.date_of_birth) : null;
-  const ageText = age !== null ? `${age} ปี` : "-";
-
-  // Conditions list
+  const postStrokeLabel = formatPostStrokeDuration(profile.stroke_diagnosed_on, today);
   const conditions = profile.other_conditions
     ? profile.other_conditions
         .split(",")
-        .map((c) => c.trim())
+        .map(c => c.trim())
         .filter(Boolean)
     : [];
+  const cleanPlanName = plan?.name ? plan.name.replace(/^DEMO\s+/, "") : null;
 
   async function saveMedicalNotes(event: FormEvent) {
     event.preventDefault();
@@ -101,225 +142,284 @@ export function DoctorPatientProfileView({ data }: { data: PatientData }) {
     }
   }
 
+  async function confirmEndTreatment() {
+    if (endingTreatment) return;
+    setEndingTreatment(true);
+    setEndError("");
+    try {
+      const response = await fetch(`/api/doctor/patients/${profile.patient_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ treatmentStatus: "ended" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "อัปเดตสถานะไม่สำเร็จ");
+      setEndModalOpen(false);
+      router.refresh();
+    } catch (error) {
+      setEndError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ กรุณาลองใหม่");
+    } finally {
+      setEndingTreatment(false);
+    }
+  }
+
   return (
-    <div className="patient-personal-info-container">
-      {/* Top action buttons */}
-      <nav className="patient-detail-header-nav" aria-label="การนำทางผู้ป่วย">
-        <Link href="/doctor" className="btn-nav-outline" id="back-to-patients-btn">
-          <ArrowLeft size={18} aria-hidden="true" />
-          <span>รายชื่อผู้ป่วย</span>
-        </Link>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <Link
-            href={`/doctor/patients/${profile.patient_id}/plan`}
-            className="btn-nav-outline"
-            id="go-to-plan-btn"
-          >
-            <ClipboardList size={18} aria-hidden="true" />
-            <span>แผนการฝึก</span>
-          </Link>
-          <Link
-            href={`/doctor/patients/${profile.patient_id}/assessments`}
-            className="btn-nav-outline"
-            id="go-to-assessment-btn"
-          >
-            <span>สรุปการทำกายภาพ</span>
-            <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
-      </nav>
+    <div className={styles.page}>
+      <DoctorPatientHeader profile={profile} plan={plan} treatmentStatus={treatmentStatus} activeTab="profile" />
 
-      {/* Breadcrumb */}
-      <div className="patient-detail-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/doctor">รายชื่อผู้ป่วย</Link>
-        <span className="separator">/</span>
-        <span>{profile.full_name}</span>
-        <span className="separator">/</span>
-        <strong className="current-crumb">ข้อมูลผู้ป่วย</strong>
-      </div>
-
-      {/* 3 KPI Summary Cards */}
-      <section className="patient-kpi-grid" aria-label="สรุปภาพรวมการทำกายภาพ">
-        <article className="patient-kpi-card" id="kpi-total-sessions">
-          <h2 className="kpi-card-title">ทำกายภาพรวมทั้งหมด</h2>
-          <div className="kpi-card-value-wrap">
-            <span className="kpi-card-value">{totalSessions}</span>
-            <span className="kpi-card-unit">ครั้ง</span>
-          </div>
-        </article>
-
-        <article className="patient-kpi-card" id="kpi-start-date">
-          <h2 className="kpi-card-title">วันที่เริ่มทำ</h2>
-          <div className="kpi-card-value-wrap">
-            <span className="kpi-card-value">{formatThaiDateShortYear(startDate)}</span>
-          </div>
-        </article>
-
-        <article className="patient-kpi-card" id="kpi-latest-date">
-          <h2 className="kpi-card-title">วันที่ทำล่าสุด</h2>
-          <div className="kpi-card-value-wrap">
-            <span className="kpi-card-value">{formatThaiDateShortYear(latestDate)}</span>
-          </div>
-        </article>
-      </section>
-
-      {/* Section Heading */}
-      <h1 className="patient-detail-section-title">ข้อมูลผู้ป่วย</h1>
-
-      {/* Main Profile Card (DBML fields only) */}
-      <section className="patient-profile-card" aria-label="รายละเอียดผู้ป่วย">
-        {/* Left Column: Personal identity & real DBML stats */}
-        <div className="profile-left-col">
-          <div className="profile-user-summary">
-            <div className="profile-avatar" aria-hidden="true">
-              <User size={44} strokeWidth={1.5} />
-            </div>
-            <div className="profile-user-info">
-              <h2 className="profile-user-name">{profile.full_name}</h2>
-              <div className="profile-user-hn">HN: {profile.hn || "-"}</div>
-              <p className="profile-user-sub">
-                ว/ด/ป เกิด: {formatThaiDateFull(profile.date_of_birth)}
-              </p>
-            </div>
-          </div>
-
-          <div className="profile-stats-bar">
-            <div className="stat-col">
-              <span className="stat-label">เพศ</span>
-              <strong className="stat-val">{sexLabel}</strong>
-            </div>
-            <div className="stat-col">
-              <span className="stat-label">อายุ</span>
-              <strong className="stat-val">{ageText}</strong>
-            </div>
-            <div className="stat-col">
-              <span className="stat-label">วันที่ฝึกแล้ว</span>
-              <strong className="stat-val">{sessionDates.length} วัน</strong>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Clinical details */}
-        <div className="profile-right-col">
-          <div className="profile-field-group">
-            <h3 className="profile-field-label">ประเภทอาการหลอดเลือดสมอง (Stroke Classification)</h3>
-            <div className="profile-pill-box">
-              {strokeText}
-            </div>
-          </div>
-
-          <div className="profile-field-group">
-            <h3 className="profile-field-label">วันที่ตรวจพบ (Diagnosis Date)</h3>
-            <div className="profile-pill-box">
-              {formatThaiDateFull(profile.stroke_diagnosed_on)}
-            </div>
-          </div>
-
-          <div className="profile-field-group">
-            <h3 className="profile-field-label">โรคประจำตัว (Underlying Medical Conditions)</h3>
-            <div className="profile-pill-list">
-              {conditions.length > 0 ? (
-                conditions.map((cond, idx) => (
-                  <div className="profile-pill-box" key={idx}>
-                    {cond}
-                  </div>
-                ))
-              ) : (
-                <div className="profile-pill-box">-</div>
-              )}
-            </div>
-          </div>
-
-          <div className="profile-field-group">
-            <h3 className="profile-field-label">เบอร์ติดต่อ</h3>
-            <div className="profile-pill-box">
-              {profile.phone || "-"}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Active Rehabilitation Plan Summary + Direct Link to Assign/Change Plan */}
-      <section className="doctor-plan-view-card" style={{ marginTop: "24px" }} aria-label="แผนการฟื้นฟูปัจจุบัน">
-        <div className="doctor-plan-header">
-          <div>
-            <span className="doctor-plan-badge">
-              <ClipboardList size={16} aria-hidden="true" /> แผนการฟื้นฟูปัจจุบัน
-            </span>
-            <h2 className="doctor-plan-title">{plan ? plan.name : "ยังไม่ได้มอบหมายแผนการฝึก"}</h2>
-            {plan?.startsAt && (
-              <p className="doctor-plan-date">
-                เริ่มใช้งาน: {formatThaiDateFull(plan.startsAt)}
-              </p>
-            )}
-          </div>
-          <Link
-            href={`/doctor/patients/${profile.patient_id}/plan`}
-            className="command primary"
-            id="manage-patient-plan-btn"
-          >
-            <ClipboardList size={18} aria-hidden="true" />
-            <span>{plan ? "เปลี่ยน / จัดการแผน" : "มอบหมายแผนการฝึก"}</span>
-          </Link>
-        </div>
-
-        {plan && plan.items.length > 0 ? (
-          <div className="doctor-plan-items-grid">
-            {plan.items.map((item) => (
-              <div key={item.id} className="doctor-plan-item-card">
-                <h3 className="doctor-plan-item-name">{item.exercise.name}</h3>
-                <div className="doctor-plan-item-tags">
-                  <span className="doctor-plan-tag">
-                    {item.targetSets} เซต × {item.targetReps} ครั้ง
-                  </span>
-                  <span className="doctor-plan-tag">{item.sessionsPerDay} รอบ/วัน</span>
-                  <span className="doctor-plan-tag">
-                    {item.schedule === "daily" ? "ทุกวัน" : `วัน ${item.weekdays.join(", ")}`}
-                  </span>
-                  {item.side && (
-                    <span className="doctor-plan-tag">{SIDE_LABELS[item.side] || item.side}</span>
-                  )}
-                </div>
+      {/* 2-Column Focused Clinical Chart + Medical Notes (Zero Duplication with Tabs 2 & 3) */}
+      <div className={styles.profileDetailGrid}>
+        <section className={styles.sectionCard} aria-labelledby="patient-clinical-info-heading">
+          <div className={styles.sectionHead}>
+            <div className={styles.sectionTitleGroup}>
+              <div className={styles.sectionTitleRow}>
+                <h2 id="patient-clinical-info-heading">
+                  <Stethoscope size={19} aria-hidden="true" />
+                  <span>ข้อมูลประวัติและอาการทางคลินิก</span>
+                </h2>
               </div>
-            ))}
+              <p className={styles.sectionSub}>ข้อมูลพื้นฐานทางคลินิกสำหรับประกอบการประเมินและวางแผนฟื้นฟู</p>
+            </div>
           </div>
-        ) : (
-          <p className="muted" style={{ padding: "12px 0 0" }}>
-            ผู้ป่วยรายนี้ยังไม่มีแผนการฝึกที่เปิดใช้งาน กดปุ่ม &ldquo;มอบหมายแผนการฝึก&rdquo; เพื่อเลือกแผนจากคอร์สกลางของแพทย์
-          </p>
-        )}
-      </section>
 
-      {/* Medical Notes (DBML patient_profiles.medical_notes) */}
-      <section className="doctor-plan-view-card" style={{ marginTop: "20px" }} aria-label="บันทึกทีมรักษา">
-        <form className="form-stack" onSubmit={saveMedicalNotes}>
-          <label>
-            <span>บันทึกทีมรักษา (Medical Notes)</span>
+          <div className={styles.strokeCallout}>
+            <div className={styles.strokeCalloutHead}>
+              <span className={styles.strokeCalloutLabel}>การวินิจฉัยโรคหลอดเลือดสมอง</span>
+              {postStrokeLabel && <span className={styles.countPill}>{postStrokeLabel}</span>}
+            </div>
+            <strong className={styles.strokeCalloutValue}>{strokeText}</strong>
+            <span className={styles.strokeCalloutSub}>
+              วันที่ตรวจพบ: {formatThaiDateFull(profile.stroke_diagnosed_on)}
+            </span>
+          </div>
+
+          <dl className={styles.infoGrid}>
+            <div className={styles.infoTile}>
+              <dt>วัน/เดือน/ปีเกิด (อายุ)</dt>
+              <dd>
+                {formatThaiDateFull(profile.date_of_birth)}
+                {age !== null ? ` (${age} ปี)` : ""}
+              </dd>
+            </div>
+            <div className={styles.infoTile}>
+              <dt>เพศ / เบอร์ติดต่อ</dt>
+              <dd>
+                {sexText} · {profile.phone || "ไม่ระบุ"}
+              </dd>
+            </div>
+            <div className={styles.infoTile} style={{ gridColumn: "1 / -1" }}>
+              <dt>โรคประจำตัว (Underlying Conditions)</dt>
+              <dd>
+                {conditions.length > 0 ? (
+                  <div className={styles.conditionPills}>
+                    {conditions.map((c, idx) => (
+                      <span key={idx} className={styles.conditionPill}>
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  "ไม่มีข้อมูลโรคประจำตัว"
+                )}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className={styles.sectionCard} aria-labelledby="doctor-notes-heading">
+          <div className={styles.sectionHead}>
+            <div className={styles.sectionTitleGroup}>
+              <div className={styles.sectionTitleRow}>
+                <h2 id="doctor-notes-heading">
+                  <FileText size={19} aria-hidden="true" />
+                  <span>บันทึกทีมรักษา (Medical Notes)</span>
+                </h2>
+              </div>
+              <p className={styles.sectionSub}>
+                ข้อสังเกต อาการอ่อนแรง ข้อควรระวัง หรือแนวทางปรับแผนสำหรับผู้ป่วยรายนี้
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={saveMedicalNotes} style={{ display: "flex", flexDirection: "column", gap: "12px", flex: 1 }}>
             <textarea
-              rows={3}
+              className={styles.notesTextarea}
+              style={{ flex: 1, minHeight: "172px" }}
+              rows={7}
               maxLength={10000}
+              aria-label="บันทึกทีมรักษา"
               value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+              onChange={event => setNotes(event.target.value)}
               placeholder="บันทึกข้อสังเกต อาการ หรือคำแนะนำเพิ่มเติมสำหรับผู้ป่วยรายนี้..."
             />
-          </label>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <button type="submit" className="command" disabled={savingNotes}>
-              <Save size={18} aria-hidden="true" />
-              <span>{savingNotes ? "กำลังบันทึก…" : "บันทึกหมายเหตุ"}</span>
-            </button>
-            {notesStatus && (
-              <p
-                role="status"
-                className={notesStatus.kind === "err" ? "error-text" : "notice"}
-                style={{ margin: 0 }}
-              >
-                {notesStatus.text}
-              </p>
-            )}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+              <button type="submit" className={styles.primaryBtn} disabled={savingNotes}>
+                <Save size={16} aria-hidden="true" />
+                <span>{savingNotes ? "กำลังบันทึก…" : "บันทึกหมายเหตุ"}</span>
+              </button>
+              {notesStatus && (
+                <p
+                  role="status"
+                  className={notesStatus.kind === "err" ? "error-text" : "notice"}
+                  style={{ margin: 0 }}
+                >
+                  {notesStatus.text}
+                </p>
+              )}
+            </div>
+          </form>
+        </section>
+      </div>
+
+      {/* Compact Clinical Bridge Strip -> Assessments & Plan Management */}
+      <section className={styles.bridgeGrid} aria-label="ทางลัดติดตามผลการฟื้นฟูและแผนการรักษา">
+        <article className={styles.bridgeCard}>
+          <div className={styles.bridgeBody}>
+            <span className={styles.bridgeLabel}>
+              <Activity size={14} aria-hidden="true" />
+              <span>ผลการฟื้นฟูล่าสุด</span>
+            </span>
+            <strong className={styles.bridgeHeadline}>
+              {summary.accuracy !== null
+                ? `ความถูกต้องเฉลี่ย ${summary.accuracy}% · ฝึกสะสม ${summary.activeDays} วัน`
+                : "ยังไม่มีประวัติผลการฝึกที่บันทึก"}
+            </strong>
+            <p className={styles.bridgeSub}>
+              {summary.latestDate
+                ? `ฝึกล่าสุด ${formatThaiDateShort(summary.latestDate)} · รวม ${summary.reps} ครั้ง`
+                : "เมื่อผู้ป่วยบันทึกผลจากกล้อง กราฟจำนวนครั้งและ ROM จะแสดงในหน้าผลการฟื้นฟู"}
+            </p>
           </div>
-        </form>
+          <Link
+            href={`/doctor/patients/${profile.patient_id}/assessments`}
+            className={styles.primaryBtn}
+            id="go-to-assessment-btn"
+          >
+            <span>ดูกราฟและผลการฟื้นฟู</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </article>
+
+        <article className={styles.bridgeCard} data-tone={treatmentStatus === "ended" ? "gold" : undefined}>
+          <div className={styles.bridgeBody}>
+            <span className={styles.bridgeLabel}>
+              <ClipboardList size={14} aria-hidden="true" />
+              <span>สถานะแผนการรักษา</span>
+            </span>
+            <strong className={styles.bridgeHeadline}>
+              {cleanPlanName
+                ? `${cleanPlanName} (${plan?.items.length ?? 0} ท่า)`
+                : treatmentStatus === "ended"
+                  ? "สิ้นสุดการรักษาแล้ว"
+                  : "ยังไม่ได้มอบหมายแผนการฝึก"}
+            </strong>
+            <p className={styles.bridgeSub}>
+              {plan?.startsAt
+                ? `เริ่มใช้แผน ${formatThaiDateShort(plan.startsAt)} · ปรับท่าหรือเกณฑ์มุมเฉพาะรายได้`
+                : treatmentStatus === "ended" && treatmentEndedAt
+                  ? `ปิดแผนเมื่อ ${formatThaiDateShort(treatmentEndedAt)} · ไม่แจ้งเตือนในรายการติดตามผล`
+                  : "เลือกแผนมาตรฐานจากคอร์สกลางให้ผู้ป่วยเริ่มฝึก"}
+            </p>
+          </div>
+          <div className={styles.bridgeActions}>
+            {treatmentStatus === "active" && (
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                id="end-treatment-btn"
+                onClick={() => { setEndError(""); setEndModalOpen(true); }}
+              >
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>สิ้นสุดการรักษา</span>
+              </button>
+            )}
+            <Link
+              href={`/doctor/patients/${profile.patient_id}/plan`}
+              className={styles.secondaryBtn}
+              id="manage-patient-plan-btn"
+            >
+              <span>{plan ? "จัดการแผนและเกณฑ์มุม" : treatmentStatus === "ended" ? "เริ่มแผนใหม่" : "มอบหมายแผน"}</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
+        </article>
       </section>
+
+      {/* End of Treatment Confirmation Dialog */}
+      <dialog
+        ref={endDialogRef}
+        className={styles.confirmDialog}
+        aria-labelledby="end-treatment-dialog-title"
+        onCancel={event => {
+          event.preventDefault();
+          if (!endingTreatment) setEndModalOpen(false);
+        }}
+        onClick={event => {
+          if (event.target === endDialogRef.current && !endingTreatment) setEndModalOpen(false);
+        }}
+      >
+        <header className={styles.confirmDialogHeader} data-tone="gold">
+          <div>
+            <h2 id="end-treatment-dialog-title">ยืนยันการสิ้นสุดการรักษา</h2>
+            <p>ปิดแผนการฝึกปัจจุบันและนำออกจากรายการแจ้งเตือนติดตามผล</p>
+          </div>
+          <button
+            type="button"
+            className={styles.dialogCloseBtn}
+            aria-label="ปิดหน้าต่าง"
+            disabled={endingTreatment}
+            onClick={() => setEndModalOpen(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className={styles.confirmDialogBody}>
+          <div className={styles.confirmTargetCard}>
+            <strong>{profile.full_name}</strong>
+            <span>
+              HN {profile.hn || "-"} {cleanPlanName ? `· แผนปัจจุบัน: ${cleanPlanName}` : ""}
+            </span>
+          </div>
+
+          <div className={styles.confirmInfoBox}>
+            <Info size={16} aria-hidden="true" />
+            <div>
+              <p>
+                เมื่อยืนยัน ผู้ป่วยรายนี้จะถูกเปลี่ยนสถานะเป็น <strong>สิ้นสุดการรักษา</strong> และจะไม่ถูกแจ้งเตือนในรายการ
+                &ldquo;ขาดการฝึกเกิน 7 วัน&rdquo; โดยประวัติการฝึกและผลการประเมินทั้งหมดจะยังคงเก็บไว้ครบถ้วน
+                หากต้องการกลับมาฟื้นฟูในอนาคตสามารถมอบหมายแผนใหม่ได้ทันที
+              </p>
+            </div>
+          </div>
+
+          {endError && (
+            <p className="error-text" role="alert" style={{ margin: 0 }}>
+              {endError}
+            </p>
+          )}
+
+          <div className={styles.confirmDialogFooter}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={endingTreatment}
+              onClick={() => setEndModalOpen(false)}
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="button"
+              className={styles.goldSolidBtn}
+              disabled={endingTreatment}
+              onClick={confirmEndTreatment}
+            >
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>{endingTreatment ? "กำลังบันทึก…" : "ยืนยันสิ้นสุดการรักษา"}</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }

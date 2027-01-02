@@ -29,7 +29,7 @@ COMPOSE_FILE="${COMPOSE_FILE:-compose.prod.yml}"
 export MORE_IMAGE="${MORE_IMAGE:-ghcr.io/krittheekachon/more}"
 export IMAGE_TAG="${IMAGE_TAG:-latest}"
 
-echo "==> [1/6] Checking server environment (${ROOT_DIR})"
+echo "==> [1/7] Checking server environment (${ROOT_DIR})"
 if [[ ! -f "$ROOT_DIR/.env" ]]; then
   echo "ERROR: Missing $ROOT_DIR/.env. Copy .env.example to .env and configure server secrets first." >&2
   exit 1
@@ -53,14 +53,14 @@ IMU_WS_PORT="$(grep -E '^IMU_WS_PORT=' "$ROOT_DIR/.env" | tail -n 1 | cut -d= -f
 IMU_WS_PORT="${IMU_WS_PORT:-3002}"
 
 if [[ "$LOCAL_BUILD" -eq 1 ]]; then
-  echo "==> [2/6] Building Docker images locally (migrator + web + imu)"
+  echo "==> [2/7] Building Docker images locally (migrator + web + imu)"
   docker compose -f "$COMPOSE_FILE" --profile ops build migrate web imu
 else
-  echo "==> [2/6] Pulling images from registry (${MORE_IMAGE}:${IMAGE_TAG}, migrator-${IMAGE_TAG}, imu-${IMAGE_TAG})"
+  echo "==> [2/7] Pulling images from registry (${MORE_IMAGE}:${IMAGE_TAG}, migrator-${IMAGE_TAG}, imu-${IMAGE_TAG})"
   docker compose -f "$COMPOSE_FILE" --profile ops pull migrate web imu
 fi
 
-echo "==> [3/6] Ensuring PostgreSQL container (db) is running and healthy"
+echo "==> [3/7] Ensuring PostgreSQL container (db) is running and healthy"
 docker compose -f "$COMPOSE_FILE" up -d db
 for i in $(seq 1 30); do
   DB_CID="$(docker compose -f "$COMPOSE_FILE" ps -q db)"
@@ -75,13 +75,22 @@ for i in $(seq 1 30); do
   sleep 2
 done
 
-echo "==> [4/6] Running one-shot database migration and catalog seed"
+echo "==> [4/7] Running pre-deploy PostgreSQL backup"
+if [[ "${SKIP_PRE_DEPLOY_BACKUP:-0}" == "1" ]]; then
+  echo "Skipping pre-deploy backup (SKIP_PRE_DEPLOY_BACKUP=1)."
+elif [[ -f "$ROOT_DIR/scripts/backup-db.sh" ]]; then
+  COMPOSE_FILE="$COMPOSE_FILE" bash "$ROOT_DIR/scripts/backup-db.sh"
+else
+  echo "WARNING: $ROOT_DIR/scripts/backup-db.sh not found; skipping pre-deploy backup." >&2
+fi
+
+echo "==> [5/7] Running one-shot database migration and catalog seed"
 docker compose -f "$COMPOSE_FILE" --profile ops run --rm migrate
 
-echo "==> [5/6] Starting/updating web and imu containers (${MORE_IMAGE}:${IMAGE_TAG})"
+echo "==> [6/7] Starting/updating web and imu containers (${MORE_IMAGE}:${IMAGE_TAG})"
 docker compose -f "$COMPOSE_FILE" up -d --remove-orphans web imu
 
-echo "==> [6/6] Verifying local HTTP readiness (web:${APP_PORT}, imu:${IMU_WS_PORT})"
+echo "==> [7/7] Verifying local HTTP readiness (web:${APP_PORT}, imu:${IMU_WS_PORT})"
 for i in $(seq 1 30); do
   if curl -fsS -o /dev/null "http://127.0.0.1:${APP_PORT}/" \
     && curl -fsS -o /dev/null "http://127.0.0.1:${IMU_WS_PORT}/health"; then

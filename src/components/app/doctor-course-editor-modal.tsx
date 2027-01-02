@@ -1,11 +1,23 @@
 "use client";
 
-import { useState, useEffect, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { X, Save, AlertCircle, ChevronDown, ChevronUp, Sparkles, Check } from "lucide-react";
+import {
+  Activity,
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  FileText,
+  Save,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { MASTER_EXERCISE_MODULES, type MasterExercise } from "@/lib/exercise-master-catalog";
 import { requestId as newRequestId } from "@/lib/request-id";
-import type { TemplateItem, CatalogItem } from "./doctor-templates-list";
+import type { CatalogItem, TemplateItem } from "./doctor-templates-list";
+import styles from "./doctor-course-editor.module.css";
 
 const WEEKDAY_OPTIONS = [
   { day: 1, short: "จ.", full: "จันทร์" },
@@ -15,6 +27,13 @@ const WEEKDAY_OPTIONS = [
   { day: 5, short: "ศ.", full: "ศุกร์" },
   { day: 6, short: "ส.", full: "เสาร์" },
   { day: 7, short: "อา.", full: "อาทิตย์" },
+] as const;
+
+const SIDE_CHOICES = [
+  { value: "left", label: "ข้างซ้าย" },
+  { value: "right", label: "ข้างขวา" },
+  { value: "both", label: "ทั้งสองข้าง" },
+  { value: "none", label: "ผู้ป่วยเลือกเอง" },
 ] as const;
 
 type ExerciseConfig = {
@@ -57,33 +76,21 @@ export function DoctorCourseEditorModal({
 
   const [name, setName] = useState(template ? template.name_th.replace(/^DEMO\s+/, "") : "");
   const [description, setDescription] = useState(
-    template?.description ? template.description.replace(/^สังเคราะห์ ไม่ใช่แผนรักษา\n/, "") : ""
+    template?.description ? template.description.replace(/^สังเคราะห์ ไม่ใช่แผนรักษา\n/, "") : "",
   );
+  const [catalogView, setCatalogView] = useState<"ready" | "all">("ready");
 
-  // Expanded module accordions (all 5 modules open by default for full visibility)
-  const [openModules, setOpenModules] = useState<Record<number, boolean>>({
-    1: true,
-    2: true,
-    3: true,
-    4: true,
-    5: true,
-  });
-
-  // Map master exercise code -> DB catalog row (supports both real seated-leg-raise and demo-knee-extension)
   const findDbExercise = (code: string) =>
-    catalog.find((c) => c.code === code) ||
-    (code === "seated-leg-raise"
-      ? catalog.find((c) => c.code === "demo-knee-extension")
-      : undefined);
+    catalog.find(c => c.code === code) ||
+    (code === "seated-leg-raise" ? catalog.find(c => c.code === "demo-knee-extension") : undefined);
 
   const readyDbExercise = findDbExercise("seated-leg-raise") || catalog[0];
 
-  // Selected exercise configurations map
   const [configs, setConfigs] = useState<Record<string, ExerciseConfig>>(() => {
     const initial: Record<string, ExerciseConfig> = {};
     if (template) {
       for (const item of template.exercises) {
-        const dbCode = item.exercise.code || catalog.find((c) => c.id === item.exercise_id)?.code;
+        const dbCode = item.exercise.code || catalog.find(c => c.id === item.exercise_id)?.code;
         const code = dbCode === "demo-knee-extension" ? "seated-leg-raise" : dbCode || "seated-leg-raise";
         initial[code] = {
           exerciseId: item.exercise_id,
@@ -93,19 +100,18 @@ export function DoctorCourseEditorModal({
           reps: item.target_reps_per_set,
           frequency: item.sessions_per_day,
           schedule: item.schedule_type === "weekly" ? "weekly" : "daily",
-          weekdays: item.weekdays.map((w) => w.weekday),
+          weekdays: item.weekdays.map(w => w.weekday),
           instructions: item.instructions || "",
         };
       }
     } else if (readyDbExercise) {
-      // Default: pre-select seated-leg-raise with sensible clinical defaults
       initial["seated-leg-raise"] = {
         exerciseId: readyDbExercise.id,
         code: "seated-leg-raise",
-        side: "left",
+        side: "both",
         sets: 3,
         reps: 10,
-        frequency: 2, // 2 rounds per day (morning & evening) recommended
+        frequency: 2,
         schedule: "daily",
         weekdays: [1, 2, 3, 4, 5, 6, 7],
         instructions: "นั่งตัวตรงบนเก้าอี้ที่มั่นคง ยกและเหยียดเข่าตรงค้างไว้ 2 วินาทีแล้วค่อยๆ ผ่อนลง",
@@ -114,24 +120,41 @@ export function DoctorCourseEditorModal({
     return initial;
   });
 
+  // Expand only modules that have selectable or already-selected exercises by default
+  const [openModules, setOpenModules] = useState<Record<number, boolean>>(() => {
+    const initial: Record<number, boolean> = {};
+    for (const mod of MASTER_EXERCISE_MODULES) {
+      initial[mod.moduleNumber] = mod.exercises.some(ex => ex.isSelectable || !!configs[ex.code]);
+    }
+    return initial;
+  });
+
   const [busy, setBusy] = useState(false);
   const [errorStatus, setErrorStatus] = useState("");
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, busy]);
+
   const toggleModule = (moduleNum: number) => {
-    setOpenModules((prev) => ({ ...prev, [moduleNum]: !prev[moduleNum] }));
+    setOpenModules(prev => ({ ...prev, [moduleNum]: !prev[moduleNum] }));
   };
 
   const handleToggleExercise = (exercise: MasterExercise, checked: boolean) => {
     const matchedDb = findDbExercise(exercise.code);
     if (!exercise.isSelectable || !matchedDb) return;
 
-    setConfigs((prev) => {
+    setConfigs(prev => {
       const next = { ...prev };
       if (checked) {
         next[exercise.code] = {
           exerciseId: matchedDb.id,
           code: exercise.code,
-          side: exercise.supportsSide ? "left" : null,
+          side: exercise.supportsSide ? "both" : null,
           sets: exercise.defaultSets,
           reps: exercise.defaultReps,
           frequency: 2,
@@ -147,22 +170,47 @@ export function DoctorCourseEditorModal({
   };
 
   const updateConfig = (code: string, updates: Partial<ExerciseConfig>) => {
-    setConfigs((prev) => {
+    setConfigs(prev => {
       if (!prev[code]) return prev;
-      return {
-        ...prev,
-        [code]: { ...prev[code], ...updates },
-      };
+      return { ...prev, [code]: { ...prev[code], ...updates } };
     });
   };
 
   const toggleWeekday = (code: string, day: number) => {
     const current = configs[code]?.weekdays || [];
-    const nextDays = current.includes(day)
-      ? current.filter((d) => d !== day)
-      : [...current, day].sort();
+    const nextDays = current.includes(day) ? current.filter(d => d !== day) : [...current, day].sort();
     updateConfig(code, { weekdays: nextDays });
   };
+
+  const visibleModules = useMemo(() => {
+    if (catalogView === "all") return MASTER_EXERCISE_MODULES;
+    return MASTER_EXERCISE_MODULES.filter(mod =>
+      mod.exercises.some(ex => ex.isSelectable || !!configs[ex.code]),
+    );
+  }, [catalogView, configs]);
+
+  const readyCount = useMemo(
+    () => MASTER_EXERCISE_MODULES.reduce((sum, m) => sum + m.exercises.filter(e => e.isSelectable).length, 0),
+    [],
+  );
+
+  const totalCatalogCount = useMemo(
+    () => MASTER_EXERCISE_MODULES.reduce((sum, m) => sum + m.exercises.length, 0),
+    [],
+  );
+
+  const liveSummary = useMemo(() => {
+    const list = Object.values(configs);
+    let dailySets = 0;
+    let dailyReps = 0;
+    for (const item of list) {
+      const sideFactor = item.side === "both" ? 2 : 1;
+      const sets = item.sets * item.frequency * sideFactor;
+      dailySets += sets;
+      dailyReps += sets * item.reps;
+    }
+    return { exercises: list.length, dailySets, dailyReps };
+  }, [configs]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,7 +228,7 @@ export function DoctorCourseEditorModal({
     }
 
     const emptyWeekly = selectedList.find(
-      (item) => item.schedule === "weekly" && (!item.weekdays || item.weekdays.length === 0)
+      item => item.schedule === "weekly" && (!item.weekdays || item.weekdays.length === 0),
     );
     if (emptyWeekly) {
       setErrorStatus("กรุณาเลือกวันฝึกอย่างน้อย 1 วัน สำหรับท่าที่ตั้งค่าตารางแบบเลือกวัน");
@@ -190,13 +238,12 @@ export function DoctorCourseEditorModal({
     setBusy(true);
     setErrorStatus("");
 
-    const reqId = newRequestId();
     const payload = {
-      requestId: reqId,
+      requestId: newRequestId(),
       baseId,
       name: name.trim(),
       description: description.trim(),
-      items: selectedList.map((item) => ({
+      items: selectedList.map(item => ({
         exerciseId: item.exerciseId,
         side: item.side,
         sets: item.sets,
@@ -219,444 +266,434 @@ export function DoctorCourseEditorModal({
     }
   };
 
-  // Close on Escape
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="doctor-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="doctor-modal-content" onClick={(e) => e.stopPropagation()}>
-        {/* Modal Header */}
-        <div className="doctor-modal-header">
-          <div>
-            <h2 className="doctor-modal-title">
-              {isEditing ? "แก้ไขแผนการฝึก (สร้างเวอร์ชันใหม่)" : "สร้างแผนการฝึกกลางใหม่"}
-            </h2>
-            <p className="doctor-modal-subtitle">
+    <div
+      className={styles.backdrop}
+      onClick={() => { if (!busy) onClose(); }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="course-editor-title"
+    >
+      <div className={styles.modal} onClick={e => e.stopPropagation()}>
+        {/* MoRe Signature Emerald-Teal Focal Header */}
+        <header className={styles.header}>
+          <div className={styles.headerCopy}>
+            <div className={styles.headerTitleRow}>
+              <h2 id="course-editor-title">
+                {isEditing ? "แก้ไขแผนการฝึกกลาง" : "สร้างแผนการฝึกกลางใหม่"}
+              </h2>
+              {isEditing && template && (
+                <span className={styles.versionChip}>
+                  v.{template.version_number} → v.{template.version_number + 1}
+                </span>
+              )}
+            </div>
+            <p className={styles.headerSubtitle}>
               {isEditing
-                ? `แก้ไขจาก ${template?.name_th} (v.${template?.version_number}) ระบบจะสร้างเวอร์ชัน ${
-                    (template?.version_number || 1) + 1
-                  } โดยไม่กระทบประวัติย้อนหลังของผู้ป่วย`
-                : "กำหนดชื่อแผน รายละเอียด และท่าการฝึกเพื่อเป็นคอร์สมาตรฐานให้คนไข้เลือก"}
+                ? `สร้างเวอร์ชันใหม่จาก "${template?.name_th.replace(/^DEMO\s+/, "")}" โดยไม่กระทบแผนที่ผู้ป่วยใช้งานอยู่`
+                : "กำหนดชื่อแผน คำแนะนำ และเป้าหมายการฝึกเพื่อใช้เป็นแม่แบบมอบหมายให้ผู้ป่วย"}
             </p>
           </div>
           <button
             type="button"
-            className="doctor-modal-close-btn"
+            className={styles.closeBtn}
             onClick={onClose}
+            disabled={busy}
             aria-label="ปิดหน้าต่าง"
           >
-            <X size={20} />
+            <X size={18} aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
-        {/* Modal Form */}
-        <form onSubmit={handleSave} className="doctor-modal-form">
-          {errorStatus && (
-            <div className="doctor-form-error" role="alert">
-              <AlertCircle size={18} />
-              <span>{errorStatus}</span>
-            </div>
-          )}
+        <form onSubmit={handleSave} className={styles.form}>
+          <div className={styles.body}>
+            {errorStatus && (
+              <div className={styles.errorAlert} role="alert">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{errorStatus}</span>
+              </div>
+            )}
 
-          {/* Section 1: Basic Info */}
-          <div className="doctor-form-section">
-            <h3 className="doctor-section-title">1. ข้อมูลทั่วไปของคอร์ส</h3>
-            <div className="doctor-form-field">
-              <label htmlFor="course-name">
-                ชื่อแผน / คอร์สการฝึก <span className="required">*</span>
-              </label>
-              <input
-                id="course-name"
-                type="text"
-                required
-                maxLength={145}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="เช่น คอร์สฟื้นฟูกำลังขาและข้อเท้า (ระยะเริ่มต้น)"
-              />
-            </div>
+            {/* Section 1: Plan Metadata */}
+            <section className={styles.sectionCard} aria-labelledby="editor-basic-heading">
+              <div className={styles.sectionHead}>
+                <div className={styles.sectionTitleBlock}>
+                  <h3 id="editor-basic-heading" className={styles.sectionTitle}>
+                    <FileText size={17} aria-hidden="true" />
+                    <span>ข้อมูลทั่วไปของแผนการฝึก</span>
+                  </h3>
+                  <p className={styles.sectionHint}>
+                    ชื่อและคำแนะนำจะแสดงให้ผู้ป่วยและทีมรักษาเห็นในหน้าเลือกแผน
+                  </p>
+                </div>
+              </div>
 
-            <div className="doctor-form-field">
-              <label htmlFor="course-desc">คำอธิบายและข้อแนะนำทางการแพทย์</label>
-              <textarea
-                id="course-desc"
-                rows={3}
-                maxLength={5000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="เช่น เหมาะสำหรับผู้ป่วยที่มีแรงขาพอประคองตัวได้ ควรมีผู้ดูแลอยู่ใกล้ชิดขณะฝึก..."
-              />
-            </div>
-          </div>
+              <div className={styles.fieldGrid}>
+                <div className={styles.field}>
+                  <label htmlFor="course-name">
+                    ชื่อแผน / คอร์สการฝึก <span className={styles.required}>*</span>
+                  </label>
+                  <input
+                    id="course-name"
+                    type="text"
+                    className={styles.textInput}
+                    required
+                    maxLength={145}
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    placeholder="เช่น แผนฟื้นฟูกำลังขาและข้อเท้า (ระยะเริ่มต้น)"
+                  />
+                </div>
 
-          {/* Section 2: 5 Modules & 11 Exercises */}
-          <div className="doctor-form-section">
-            <div className="doctor-section-header">
-              <h3 className="doctor-section-title">2. เลือกท่าฝึกจาก 5 Modules (ทั้งหมด 11 ท่า)</h3>
-              <span className="doctor-section-note">
-                (ท่าที่ระบบ AI ยังไม่พร้อมใช้งานจะแสดงสถานะปิดชั่วคราว)
-              </span>
-            </div>
+                <div className={styles.field}>
+                  <label htmlFor="course-desc">คำอธิบายและข้อแนะนำทางการแพทย์</label>
+                  <textarea
+                    id="course-desc"
+                    rows={3}
+                    className={styles.textarea}
+                    maxLength={5000}
+                    value={description}
+                    onChange={e => setDescription(e.target.value)}
+                    placeholder="เช่น เหมาะสำหรับผู้ป่วยที่เริ่มฝึกเหยียดขาขณะนั่ง ควรมีผู้ดูแลอยู่ใกล้ชิดขณะฝึก..."
+                  />
+                </div>
+              </div>
+            </section>
 
-            <div className="doctor-modules-accordion-list">
-              {MASTER_EXERCISE_MODULES.map((module) => {
-                const isOpen = openModules[module.moduleNumber];
-                const selectedInModule = module.exercises.filter((ex) => !!configs[ex.code]).length;
+            {/* Section 2: Exercise Selection & Target Configuration */}
+            <section className={styles.sectionCard} aria-labelledby="editor-exercises-heading">
+              <div className={styles.sectionHead}>
+                <div className={styles.sectionTitleBlock}>
+                  <h3 id="editor-exercises-heading" className={styles.sectionTitle}>
+                    <ClipboardList size={17} aria-hidden="true" />
+                    <span>เลือกท่าฝึกและกำหนดเป้าหมาย</span>
+                  </h3>
+                  <p className={styles.sectionHint}>
+                    เลือกท่าที่พร้อมใช้งานกับกล้อง AI และตั้งค่าเซต จำนวนครั้ง ข้างที่ฝึก และวันฝึก
+                  </p>
+                </div>
 
-                return (
-                  <div key={module.moduleNumber} className="doctor-module-accordion">
-                    <button
-                      type="button"
-                      className="doctor-module-accordion-header"
-                      onClick={() => toggleModule(module.moduleNumber)}
-                      aria-expanded={isOpen}
-                    >
-                      <div className="module-header-title">
-                        <span className="module-badge">Module {module.moduleNumber}</span>
-                        <span className="module-name">{module.nameTh}</span>
-                        {selectedInModule > 0 && (
-                          <span className="module-selected-count">
-                            เลือก {selectedInModule} ท่า
-                          </span>
-                        )}
-                      </div>
-                      {isOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                    </button>
+                <div className={styles.segmented} role="group" aria-label="กรองรายการท่าฝึก">
+                  <button
+                    type="button"
+                    aria-pressed={catalogView === "ready"}
+                    onClick={() => setCatalogView("ready")}
+                  >
+                    AI พร้อมใช้ ({readyCount})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={catalogView === "all"}
+                    onClick={() => setCatalogView("all")}
+                  >
+                    ทั้งหมด 5 หมวด ({totalCatalogCount})
+                  </button>
+                </div>
+              </div>
 
-                    {isOpen && (
-                      <div className="doctor-module-accordion-body">
-                        <p className="module-desc">{module.descriptionTh}</p>
-                        <div className="doctor-exercise-items-list">
-                          {module.exercises.map((exercise) => {
-                            const isSelected = !!configs[exercise.code];
+              <div className={styles.moduleList}>
+                {visibleModules.map(mod => {
+                  const hasReady = mod.exercises.some(ex => ex.isSelectable || !!configs[ex.code]);
+                  const isOpen = !!openModules[mod.moduleNumber];
+                  const selectedInMod = mod.exercises.filter(ex => !!configs[ex.code]).length;
+                  const exercisesToShow =
+                    catalogView === "ready"
+                      ? mod.exercises.filter(ex => ex.isSelectable || !!configs[ex.code])
+                      : mod.exercises;
+
+                  return (
+                    <div key={mod.moduleNumber} className={styles.moduleCard} data-has-ready={hasReady}>
+                      <button
+                        type="button"
+                        className={styles.moduleTrigger}
+                        onClick={() => toggleModule(mod.moduleNumber)}
+                        aria-expanded={isOpen}
+                      >
+                        <div className={styles.moduleTriggerLeft}>
+                          <span className={styles.moduleBadge}>หมวด {mod.moduleNumber}</span>
+                          <span className={styles.moduleName}>{mod.nameTh}</span>
+                          {selectedInMod > 0 ? (
+                            <span className={styles.moduleSelectedPill}>
+                              <Check size={12} strokeWidth={2.8} aria-hidden="true" />
+                              <span>เลือก {selectedInMod} ท่า</span>
+                            </span>
+                          ) : !hasReady ? (
+                            <span className={styles.modulePendingPill}>เร็วๆ นี้</span>
+                          ) : null}
+                        </div>
+                        {isOpen ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+                      </button>
+
+                      {isOpen && (
+                        <div className={styles.moduleBody}>
+                          <p className={styles.moduleDesc}>{mod.descriptionTh}</p>
+
+                          {exercisesToShow.map(exercise => {
                             const config = configs[exercise.code];
+                            const isSelected = !!config;
                             const isReady = exercise.isSelectable;
+                            const sideFactor = config?.side === "both" ? 2 : 1;
+                            const perSideSets = config ? config.sets * config.frequency : 0;
+                            const totalDailySets = perSideSets * sideFactor;
+                            const totalDailyReps = config ? totalDailySets * config.reps : 0;
 
                             return (
                               <div
                                 key={exercise.code}
-                                className={`doctor-exercise-item ${
-                                  !isReady ? "is-disabled" : isSelected ? "is-selected" : ""
-                                }`}
+                                className={styles.exerciseItem}
+                                data-selected={isSelected || undefined}
+                                data-disabled={!isReady && !isSelected ? true : undefined}
                               >
-                                <div className="exercise-item-header">
-                                  <label className="exercise-item-label">
+                                <div className={styles.exerciseHead}>
+                                  <label className={styles.exerciseCheckLabel}>
                                     <input
                                       type="checkbox"
                                       disabled={!isReady}
                                       checked={isSelected}
-                                      onChange={(e) =>
-                                        handleToggleExercise(exercise, e.target.checked)
-                                      }
+                                      onChange={e => handleToggleExercise(exercise, e.target.checked)}
                                     />
-                                    <div className="exercise-item-names">
-                                      <span className="name-th">{exercise.nameTh}</span>
-                                      <span className="name-en">{exercise.nameEn}</span>
+                                    <div className={styles.exerciseNames}>
+                                      <span className={styles.exerciseNameTh}>{exercise.nameTh}</span>
+                                      <span className={styles.exerciseNameEn}>{exercise.nameEn}</span>
                                     </div>
                                   </label>
 
-                                  <div className="exercise-badges">
-                                    {isReady ? (
-                                      <span className="exercise-badge ready">
-                                        <Sparkles size={12} />
-                                        AI พร้อมใช้งาน
-                                      </span>
-                                    ) : (
-                                      <span className="exercise-badge pending">
-                                        เร็วๆ นี้
-                                      </span>
-                                    )}
-                                  </div>
+                                  {isReady ? (
+                                    <span className={styles.readyPill}>
+                                      <Sparkles size={12} aria-hidden="true" />
+                                      <span>AI พร้อมใช้งาน</span>
+                                    </span>
+                                  ) : (
+                                    <span className={styles.pendingPill}>เร็วๆ นี้</span>
+                                  )}
                                 </div>
 
-                                <p className="exercise-item-desc">{exercise.descriptionTh}</p>
+                                <p className={styles.exerciseDesc}>{exercise.descriptionTh}</p>
 
-                                {/* Expanded configuration panel for selected exercise */}
                                 {isSelected && config && (
-                                  <div className="doctor-exercise-config-box">
-                                    <div className="config-grid">
-                                      {/* Target Sets */}
-                                      <div className="config-field">
-                                        <label>จำนวนเซต</label>
-                                        <div className="number-input-wrap">
+                                  <div className={styles.configBox}>
+                                    {/* Target Sets / Reps / Frequency */}
+                                    <div className={styles.metricsRow}>
+                                      <div className={styles.metricField}>
+                                        <label htmlFor={`sets-${exercise.code}`}>จำนวนเซต / รอบ</label>
+                                        <div className={styles.numberWrap}>
                                           <input
+                                            id={`sets-${exercise.code}`}
                                             type="number"
                                             min={1}
                                             max={50}
                                             required
                                             value={config.sets}
-                                            onChange={(e) =>
+                                            onChange={e =>
                                               updateConfig(exercise.code, {
-                                                sets: Number(e.target.value) || 1,
+                                                sets: Math.max(1, Math.min(50, Number(e.target.value) || 1)),
                                               })
                                             }
                                           />
-                                          <span className="unit">เซต</span>
+                                          <span className={styles.unitTag}>เซต</span>
                                         </div>
                                       </div>
 
-                                      {/* Target Reps */}
-                                      <div className="config-field">
-                                        <label>จำนวนครั้งต่อเซต</label>
-                                        <div className="number-input-wrap">
+                                      <div className={styles.metricField}>
+                                        <label htmlFor={`reps-${exercise.code}`}>จำนวนครั้ง / เซต</label>
+                                        <div className={styles.numberWrap}>
                                           <input
+                                            id={`reps-${exercise.code}`}
                                             type="number"
                                             min={1}
                                             max={100}
                                             required
                                             value={config.reps}
-                                            onChange={(e) =>
+                                            onChange={e =>
                                               updateConfig(exercise.code, {
-                                                reps: Number(e.target.value) || 1,
+                                                reps: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
                                               })
                                             }
                                           />
-                                          <span className="unit">ครั้ง</span>
+                                          <span className={styles.unitTag}>ครั้ง</span>
                                         </div>
                                       </div>
 
-                                      {/* Sessions per day (Daily Frequency) */}
-                                      <div className="config-field">
-                                        <label>ความถี่ต่อวัน (รอบ/วัน)</label>
-                                        <div className="number-input-wrap">
+                                      <div className={styles.metricField}>
+                                        <label htmlFor={`freq-${exercise.code}`}>ความถี่ต่อวัน</label>
+                                        <div className={styles.numberWrap}>
                                           <input
+                                            id={`freq-${exercise.code}`}
                                             type="number"
                                             min={1}
                                             max={10}
                                             required
                                             value={config.frequency}
-                                            onChange={(e) =>
+                                            onChange={e =>
                                               updateConfig(exercise.code, {
                                                 frequency: Math.max(1, Math.min(10, Number(e.target.value) || 1)),
                                               })
                                             }
                                           />
-                                          <span className="unit">รอบ/วัน</span>
+                                          <span className={styles.unitTag}>รอบ/วัน</span>
                                         </div>
-                                        <div className="frequency-quick-presets">
-                                          {[
-                                            { val: 1, label: "1 รอบ" },
-                                            { val: 2, label: "2 รอบ (แนะนำ)" },
-                                            { val: 3, label: "3 รอบ" },
-                                          ].map(({ val, label }) => (
+                                        <div className={styles.quickChips}>
+                                          {[1, 2, 3].map(val => (
                                             <button
                                               key={val}
                                               type="button"
-                                              className={`freq-preset-btn ${
-                                                config.frequency === val ? "active" : ""
-                                              }`}
-                                              onClick={() =>
-                                                updateConfig(exercise.code, { frequency: val })
-                                              }
+                                              className={styles.quickChip}
+                                              aria-pressed={config.frequency === val}
+                                              onClick={() => updateConfig(exercise.code, { frequency: val })}
                                             >
-                                              {label}
+                                              {val === 2 ? "2 รอบ (แนะนำ)" : `${val} รอบ`}
                                             </button>
                                           ))}
                                         </div>
                                       </div>
-
-                                      {/* Side selection */}
-                                      {exercise.supportsSide && (
-                                        <div className="config-field">
-                                          <label>ข้างที่ฝึก</label>
-                                          <select
-                                            value={config.side || "none"}
-                                            onChange={(e) =>
-                                              updateConfig(exercise.code, {
-                                                side: e.target.value === "none" ? null : e.target.value,
-                                              })
-                                            }
-                                          >
-                                            <option value="left">ข้างซ้าย</option>
-                                            <option value="right">ข้างขวา</option>
-                                            <option value="both">สองข้าง (ซ้ายและขวา)</option>
-                                            <option value="none">ไม่แยกข้าง (ให้คนไข้เลือกก่อนฝึก)</option>
-                                          </select>
-                                        </div>
-                                      )}
                                     </div>
 
-                                    {/* Daily Workload Summary Note */}
-                                    <div className="config-workload-note">
-                                      <span className="workload-icon">💡</span>
+                                    {/* Side Selection Pills */}
+                                    {exercise.supportsSide && (
+                                      <div className={styles.metricField}>
+                                        <label>ข้างที่ฝึก</label>
+                                        <div className={styles.sideChoices} role="group" aria-label="เลือกข้างที่ฝึก">
+                                          {SIDE_CHOICES.map(choice => {
+                                            const active = (config.side || "none") === choice.value;
+                                            return (
+                                              <button
+                                                key={choice.value}
+                                                type="button"
+                                                className={styles.sideChoiceBtn}
+                                                aria-pressed={active}
+                                                onClick={() =>
+                                                  updateConfig(exercise.code, {
+                                                    side: choice.value === "none" ? null : choice.value,
+                                                  })
+                                                }
+                                              >
+                                                {choice.label}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Accurate Daily Workload Banner */}
+                                    <div className={styles.workloadBanner}>
+                                      <Activity size={16} aria-hidden="true" />
                                       <span>
-                                        เป้าหมายรวม: <strong>{config.sets * config.frequency} เซต/วัน</strong> ({config.sets} เซต × {config.frequency} รอบ = {config.sets * config.reps * config.frequency} ครั้ง/วัน)
+                                        เป้าหมายรวม:{" "}
+                                        <strong>{totalDailySets} เซต/วัน</strong>
+                                        {config.side === "both" ? ` (ข้างละ ${perSideSets} เซต)` : ""} ·{" "}
+                                        <strong>{totalDailyReps} ครั้ง/วัน</strong>
                                       </span>
                                     </div>
 
-                                    {/* Schedule Type (Daily vs Weekly) */}
-                                    <div className="config-schedule-row">
-                                      <label>ตารางการฝึกในรอบสัปดาห์:</label>
-                                      <div className="schedule-type-radios">
-                                        <label className="radio-label">
-                                          <input
-                                            type="radio"
-                                            name={`schedule-${exercise.code}`}
-                                            checked={config.schedule === "daily"}
-                                            onChange={() =>
-                                              updateConfig(exercise.code, { schedule: "daily" })
-                                            }
-                                          />
-                                          ทุกวัน (7 วัน/สัปดาห์)
-                                        </label>
-                                        <label className="radio-label">
-                                          <input
-                                            type="radio"
-                                            name={`schedule-${exercise.code}`}
-                                            checked={config.schedule === "weekly"}
-                                            onChange={() =>
-                                              updateConfig(exercise.code, { schedule: "weekly" })
-                                            }
-                                          />
-                                          เลือกวันเฉพาะในสัปดาห์
-                                        </label>
+                                    {/* Weekly Schedule */}
+                                    <div className={styles.scheduleBlock}>
+                                      <div className={styles.scheduleHead}>
+                                        <label>ตารางการฝึกในรอบสัปดาห์</label>
+                                        <div className={styles.segmented} role="group" aria-label="ความถี่รายสัปดาห์">
+                                          <button
+                                            type="button"
+                                            aria-pressed={config.schedule === "daily"}
+                                            onClick={() => updateConfig(exercise.code, { schedule: "daily" })}
+                                          >
+                                            ทุกวัน (7 วัน)
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-pressed={config.schedule === "weekly"}
+                                            onClick={() => updateConfig(exercise.code, { schedule: "weekly" })}
+                                          >
+                                            เลือกวันเฉพาะ
+                                          </button>
+                                        </div>
                                       </div>
 
                                       {config.schedule === "weekly" && (
-                                        <div className="weekdays-picker-container">
-                                          {/* Quick presets & legend */}
-                                          <div className="weekdays-controls-bar">
-                                            <div className="weekdays-preset-group">
-                                              <span className="preset-label">เลือกด่วน:</span>
-                                              <button
-                                                type="button"
-                                                className="preset-btn"
-                                                onClick={() =>
-                                                  updateConfig(exercise.code, {
-                                                    weekdays: [1, 2, 3, 4, 5, 6, 7],
-                                                  })
-                                                }
-                                              >
-                                                ทุกวัน
-                                              </button>
-                                              <button
-                                                type="button"
-                                                className="preset-btn"
-                                                onClick={() =>
-                                                  updateConfig(exercise.code, {
-                                                    weekdays: [1, 2, 3, 4, 5],
-                                                  })
-                                                }
-                                              >
-                                                จ.-ศ.
-                                              </button>
-                                              <button
-                                                type="button"
-                                                className="preset-btn"
-                                                onClick={() =>
-                                                  updateConfig(exercise.code, {
-                                                    weekdays: [1, 3, 5],
-                                                  })
-                                                }
-                                              >
-                                                วันเว้นวัน (จ, พ, ศ)
-                                              </button>
-                                              <button
-                                                type="button"
-                                                className="preset-btn text-muted"
-                                                onClick={() =>
-                                                  updateConfig(exercise.code, {
-                                                    weekdays: [],
-                                                  })
-                                                }
-                                              >
-                                                ล้าง
-                                              </button>
-                                            </div>
-                                            <div className="weekdays-legend">
-                                              <span className="legend-chip legend-active">
-                                                <Check size={11} strokeWidth={3} /> เลือกฝึก
-                                              </span>
-                                              <span className="legend-chip legend-inactive">
-                                                ○ วันพัก
-                                              </span>
-                                            </div>
+                                        <div className={styles.weekdaysBox}>
+                                          <div className={styles.weekdaysPresets}>
+                                            <span>เลือกด่วน:</span>
+                                            <button
+                                              type="button"
+                                              className={styles.quickChip}
+                                              onClick={() =>
+                                                updateConfig(exercise.code, { weekdays: [1, 2, 3, 4, 5, 6, 7] })
+                                              }
+                                            >
+                                              ทุกวัน
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={styles.quickChip}
+                                              onClick={() =>
+                                                updateConfig(exercise.code, { weekdays: [1, 2, 3, 4, 5] })
+                                              }
+                                            >
+                                              จ.–ศ.
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={styles.quickChip}
+                                              onClick={() => updateConfig(exercise.code, { weekdays: [1, 3, 5] })}
+                                            >
+                                              จ. / พ. / ศ.
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={styles.quickChip}
+                                              onClick={() => updateConfig(exercise.code, { weekdays: [] })}
+                                            >
+                                              ล้าง
+                                            </button>
                                           </div>
 
-                                          {/* 7 Day selector chips */}
-                                          <div className="weekdays-chips-row">
+                                          <div className={styles.weekdaysGrid}>
                                             {WEEKDAY_OPTIONS.map(({ day, short, full }) => {
-                                              const isSelected = config.weekdays.includes(day);
+                                              const active = config.weekdays.includes(day);
                                               return (
                                                 <button
                                                   key={day}
                                                   type="button"
-                                                  className={`weekday-chip ${
-                                                    isSelected ? "selected" : "unselected"
-                                                  }`}
-                                                  onClick={() =>
-                                                    toggleWeekday(exercise.code, day)
-                                                  }
-                                                  aria-pressed={isSelected}
-                                                  title={
-                                                    isSelected
-                                                      ? `เลือกวัน${full}อยู่ (คลิกเพื่อเว้น)`
-                                                      : `ไม่ได้เลือกวัน${full} (คลิกเพื่อฝึก)`
-                                                  }
+                                                  className={styles.weekdayBtn}
+                                                  aria-pressed={active}
+                                                  title={`วัน${full}`}
+                                                  onClick={() => toggleWeekday(exercise.code, day)}
                                                 >
-                                                  <span className="chip-indicator">
-                                                    {isSelected ? (
-                                                      <Check size={12} strokeWidth={3} />
-                                                    ) : (
-                                                      <span className="chip-empty-dot" />
-                                                    )}
-                                                  </span>
-                                                  <span className="chip-name">{short}</span>
+                                                  <span>{short}</span>
                                                 </button>
                                               );
                                             })}
                                           </div>
 
-                                          {/* Human readable summary status below */}
-                                          <div className="weekdays-summary-status">
+                                          <div className={styles.weekdaySummary}>
                                             {config.weekdays.length === 0 ? (
-                                              <span className="status-warning">
-                                                <AlertCircle size={14} /> ยังไม่ได้เลือกวันฝึก (กรุณาเลือกอย่างน้อย 1 วัน)
-                                              </span>
-                                            ) : config.weekdays.length === 7 ? (
-                                              <span className="status-success">
-                                                <Check size={14} /> เลือกฝึกทุกวัน (7 วัน/สัปดาห์)
+                                              <span className={styles.weekdayWarn}>
+                                                <AlertCircle size={14} aria-hidden="true" />
+                                                กรุณาเลือกวันฝึกอย่างน้อย 1 วัน
                                               </span>
                                             ) : (
-                                              <span className="status-info">
-                                                <strong>เลือก {config.weekdays.length} วัน:</strong>{" "}
-                                                {WEEKDAY_OPTIONS.filter((w) =>
-                                                  config.weekdays.includes(w.day)
-                                                )
-                                                  .map((w) => w.full)
+                                              <>
+                                                <strong>ฝึก {config.weekdays.length} วัน/สัปดาห์:</strong>{" "}
+                                                {WEEKDAY_OPTIONS.filter(w => config.weekdays.includes(w.day))
+                                                  .map(w => w.full)
                                                   .join(", ")}
-                                                <span className="rest-days">
-                                                  {" "}• พัก:{" "}
-                                                  {WEEKDAY_OPTIONS.filter(
-                                                    (w) => !config.weekdays.includes(w.day)
-                                                  )
-                                                    .map((w) => w.full)
-                                                    .join(", ")}
-                                                </span>
-                                              </span>
+                                              </>
                                             )}
                                           </div>
                                         </div>
                                       )}
                                     </div>
 
-                                    {/* Specific Instructions */}
-                                    <div className="config-instructions">
-                                      <label>คำแนะนำเฉพาะท่านี้</label>
+                                    {/* Per-Exercise Clinical Instructions */}
+                                    <div className={styles.field}>
+                                      <label htmlFor={`inst-${exercise.code}`}>คำแนะนำเฉพาะท่านี้</label>
                                       <input
+                                        id={`inst-${exercise.code}`}
                                         type="text"
+                                        className={styles.textInput}
                                         maxLength={500}
                                         value={config.instructions}
-                                        onChange={(e) =>
-                                          updateConfig(exercise.code, {
-                                            instructions: e.target.value,
-                                          })
+                                        onChange={e =>
+                                          updateConfig(exercise.code, { instructions: e.target.value })
                                         }
                                         placeholder="เช่น เหยียดขาค้างไว้ 2 วินาที อย่ากลั้นหายใจ"
                                       />
@@ -667,33 +704,51 @@ export function DoctorCourseEditorModal({
                             );
                           })}
                         </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           </div>
 
-          {/* Modal Actions */}
-          <div className="doctor-modal-actions">
-            <button
-              type="button"
-              className="doctor-modal-cancel-btn"
-              onClick={onClose}
-              disabled={busy}
-            >
-              ยกเลิก
-            </button>
-            <button
-              type="submit"
-              className="doctor-modal-save-btn"
-              disabled={busy}
-            >
-              <Save size={18} />
-              <span>{busy ? "กำลังบันทึก..." : isEditing ? "บันทึกเป็นเวอร์ชันใหม่" : "สร้างแผนการฝึก"}</span>
-            </button>
-          </div>
+          {/* Always-Visible Sticky Bottom Action Bar */}
+          <footer className={styles.footer}>
+            <div className={styles.footerSummary}>
+              <span>
+                เลือกแล้ว <strong>{liveSummary.exercises} ท่า</strong>
+              </span>
+              {liveSummary.exercises > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    รวม <strong>{liveSummary.dailySets} เซต/วัน</strong> ({liveSummary.dailyReps} ครั้ง)
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className={styles.footerActions}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={onClose}
+                disabled={busy}
+              >
+                ยกเลิก
+              </button>
+              <button type="submit" className={styles.saveBtn} disabled={busy}>
+                <Save size={16} aria-hidden="true" />
+                <span>
+                  {busy
+                    ? "กำลังบันทึก…"
+                    : isEditing
+                      ? "บันทึกเป็นเวอร์ชันใหม่"
+                      : "สร้างแผนการฝึก"}
+                </span>
+              </button>
+            </div>
+          </footer>
         </form>
       </div>
     </div>

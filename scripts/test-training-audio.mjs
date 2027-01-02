@@ -81,4 +81,51 @@ const ankleAudio=new KneeAudio(anklePlayer);time+=5000;
 ankleAudio.guidance("",false,true);check(media.src.endsWith("camera-ankle.mp3"));media.onended();
 ankleAudio.guidance("",false,true);check(media.onended===null);
 ankleAudio.guidance("",true,true);check(media.src.endsWith("move_into_camera_view.mp3"));media.onended();
-console.log(JSON.stringify({checks,pathsVerified:58,physicalDeviceTested:false}));
+// Regression: cooldown-blocked guidance must NEVER kill an active guidance clip,
+// rapid 1-frame jitter (< guidanceMinPlayMs) must not cut off active guidance,
+// rejected autoplay must not lock out cooldown, and "หันขา" maps to "side".
+let rt=10000;let liveMedia={src:"",currentTime:0,muted:false,onended:null,onerror:null,pause(){},play(){return Promise.resolve();}};
+const flickerPlayer=new TrainingAudioController(()=>liveMedia,()=>rt);
+const p1=flickerPlayer.play("camera");check(liveMedia.src.endsWith("adjust_camera_position.mp3"));
+liveMedia.onended();check(await p1===true);
+rt+=100;const p2=flickerPlayer.play("visibility");check(liveMedia.src.endsWith("improve_tracking_visibility.mp3"));
+// camera is on 5s cooldown -> calling play("camera") must return false AND keep visibility playing!
+rt+=1600;check(await flickerPlayer.play("camera")===false);check(liveMedia.onended!==null);check(liveMedia.src.endsWith("improve_tracking_visibility.mp3"));
+liveMedia.onended();check(await p2===true);
+// Rapid jitter within guidanceMinPlayMs must not cut off active guidance, while priority 5 preempts immediately.
+rt+=5000;const p3=flickerPlayer.play("camera");rt+=100;check(await flickerPlayer.play("posture")===false);check(liveMedia.src.endsWith("adjust_camera_position.mp3"));
+const pRep=flickerPlayer.play(1,5);check(await p3===false);check(liveMedia.src.endsWith("rep_count_01.mp3"));liveMedia.onended();check(await pRep===true);
+// Rejected play() must not trigger 5s cooldown.
+rt+=5000;liveMedia.play=()=>Promise.reject(new Error("NotAllowedError"));
+check(await flickerPlayer.play("posture")===false);
+liveMedia.play=()=>Promise.resolve();rt+=50;
+const retryPosture=flickerPlayer.play("posture");check(liveMedia.src.endsWith("correct_seated_posture.mp3"));liveMedia.onended();check(await retryPosture===true);
+// "กรุณาหันขาซ้ายเข้าหากล้อง" maps to "side".
+rt+=5000;const sideAdapter=new KneeAudio(flickerPlayer);
+sideAdapter.guidance("กรุณาหันขาซ้ายเข้าหากล้อง",false,false);check(liveMedia.src.endsWith("turn_side_to_camera.mp3"));liveMedia.onended();
+// "รอท่าเตรียมนิ่ง" must not cut off an active corrective guidance clip mid-sentence.
+rt+=5000;sideAdapter.guidance("งอเข่ากลับสู่ท่าเริ่มต้น",false,false);check(liveMedia.src.endsWith("correct_seated_posture.mp3"));
+rt+=200;sideAdapter.guidance("รอท่าเตรียมนิ่ง",false,false);check(liveMedia.onended!==null);check(liveMedia.src.endsWith("correct_seated_posture.mp3"));
+// Ready message cancels lingering guidance cleanly.
+sideAdapter.guidance("ท่าเตรียมผ่าน · พร้อมเริ่ม",false,false);check(liveMedia.onended===null);
+// "ตรวจจับข้างที่ฝึกไม่ชัด กรุณาจัดตำแหน่งใหม่" maps to "visibility".
+rt+=5000;sideAdapter.guidance("ตรวจจับข้างที่ฝึกไม่ชัด กรุณาจัดตำแหน่งใหม่",false,false);check(liveMedia.src.endsWith("improve_tracking_visibility.mp3"));liveMedia.onended();
+// Camera open plays pressStart ONLY (not intro); Start triggers exercise intro when fresh.
+const seqEvents=[];const seqPlayer={play:async(event)=>{seqEvents.push(event);return true;},stop(){},cancel(){},cancelGuidance(){},clearGuidanceCooldown(){}};
+const seqAdapter=new KneeAudio(seqPlayer);
+seqAdapter.playPressStartPrompt();
+check(seqEvents.join(",")==="pressStart");
+seqAdapter.playExerciseIntro();
+check(seqEvents.join(",")==="pressStart,intro");
+// Reaching targetReps plays the rep number followed once by goalReached, without blocking extra reps.
+seqAdapter.reset(0,3);seqEvents.length=0;
+seqAdapter.movement(1,false,true,90,160,0,false,3);
+seqAdapter.movement(2,false,true,90,160,100,false,3);
+seqAdapter.movement(3,false,true,90,160,200,false,3);
+await waitUntil(()=>seqEvents.includes("goalReached"));
+check(seqEvents.join(",")==="1,2,3,goalReached");
+// Extra rep beyond targetReps still counts and speaks its number without repeating goalReached.
+seqAdapter.movement(4,false,true,90,160,300,false,3);
+await new Promise(resolve=>setTimeout(resolve,10));
+check(seqEvents.join(",")==="1,2,3,goalReached,4");
+console.log(JSON.stringify({checks,pathsVerified:62,physicalDeviceTested:false}));

@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronRight, MoreHorizontal, Moon, Settings, Sun, X } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Moon, Settings, Sun, Volume2, X } from "lucide-react";
 import { fontSizeCookie, themeCookie, type FontSize, type Theme } from "@/lib/display-settings";
-import { audioConfig, type Voice } from "@/lib/audio/catalog";
+import { audioConfig, soundPath, type Voice } from "@/lib/audio/catalog";
 
 const DisplayContext = createContext<{
   size: FontSize;
@@ -12,8 +12,12 @@ const DisplayContext = createContext<{
   theme: Theme;
   setTheme: (theme: Theme) => void;
   open: (trigger: HTMLElement, options?: { hideAudio?: boolean }) => void;
-  audioEnabled: boolean; voice: Voice;
+  audioEnabled: boolean;
+  voice: Voice;
   setAudio: (enabled: boolean, voice: Voice) => void;
+  playingVoice: Voice | null;
+  previewVoice: (voice: Voice) => void;
+  stopPreview: () => void;
 } | null>(null);
 
 export function DisplaySettingsProvider({ initialSize, initialTheme, initialAudioEnabled = audioConfig.enabled, initialVoice = audioConfig.voice, children }: { initialSize: FontSize; initialTheme: Theme; initialAudioEnabled?: boolean; initialVoice?: Voice; children: ReactNode }) {
@@ -23,10 +27,71 @@ export function DisplaySettingsProvider({ initialSize, initialTheme, initialAudi
   const [audioEnabled, setAudioEnabled] = useState(initialAudioEnabled);
   const [voice, setVoice] = useState(initialVoice);
   const [modalHideAudio, setModalHideAudio] = useState(false);
+  const [playingVoice, setPlayingVoice] = useState<Voice | null>(null);
+
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastPreviewRef = useRef<{ voice: Voice; at: number } | null>(null);
+
+  const stopPreview = useCallback(() => {
+    const media = previewAudioRef.current;
+    if (media) {
+      media.onended = null;
+      media.onerror = null;
+      media.pause();
+      try {
+        media.currentTime = 0;
+      } catch {
+        // Ignore seek errors on unloaded media.
+      }
+    }
+    setPlayingVoice(null);
+  }, []);
+
+  const previewVoice = useCallback((nextVoice: Voice) => {
+    const now = performance.now();
+    if (lastPreviewRef.current && lastPreviewRef.current.voice === nextVoice && now - lastPreviewRef.current.at < 120) {
+      return;
+    }
+    lastPreviewRef.current = { voice: nextVoice, at: now };
+
+    const src = soundPath(nextVoice, "ready");
+    if (!src) return;
+
+    stopPreview();
+    if (!previewAudioRef.current) {
+      previewAudioRef.current = new Audio();
+      previewAudioRef.current.volume = 1;
+    }
+    const media = previewAudioRef.current;
+    media.src = src;
+    media.currentTime = 0;
+    media.muted = false;
+    media.volume = 1;
+    setPlayingVoice(nextVoice);
+
+    const clear = () => {
+      media.onended = null;
+      media.onerror = null;
+      setPlayingVoice((current) => (current === nextVoice ? null : current));
+    };
+    media.onended = clear;
+    media.onerror = clear;
+
+    try {
+      void media.play().catch(clear);
+    } catch {
+      clear();
+    }
+  }, [stopPreview]);
+
+  useEffect(() => () => stopPreview(), [stopPreview]);
 
   function setAudio(enabled: boolean, nextVoice: Voice) {
-    setAudioEnabled(enabled); setVoice(nextVoice);
-    savePreference("more-audio-enabled", enabled ? "1" : "0"); savePreference("more-audio-voice", nextVoice);
+    if (!enabled) stopPreview();
+    setAudioEnabled(enabled);
+    setVoice(nextVoice);
+    savePreference("more-audio-enabled", enabled ? "1" : "0");
+    savePreference("more-audio-voice", nextVoice);
   }
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -41,6 +106,7 @@ export function DisplaySettingsProvider({ initialSize, initialTheme, initialAudi
     dialogRef.current?.showModal();
   }
   function restoreFocus() {
+    stopPreview();
     document.body.style.overflow = scrollRef.current;
     if (triggerRef.current?.isConnected) {
       triggerRef.current.focus({ preventScroll: true });
@@ -60,11 +126,12 @@ export function DisplaySettingsProvider({ initialSize, initialTheme, initialAudi
     document.documentElement.dataset.theme = nextTheme;
     savePreference(themeCookie, nextTheme);
   }
-  return <DisplayContext.Provider value={{ size, setSize, theme, setTheme, open, audioEnabled, voice, setAudio }}>{children}
+  return <DisplayContext.Provider value={{ size, setSize, theme, setTheme, open, audioEnabled, voice, setAudio, playingVoice, previewVoice, stopPreview }}>{children}
     <dialog ref={dialogRef} className="display-dialog" aria-labelledby="display-settings-title" onClose={restoreFocus} onKeyDown={event => {
       if (event.key !== "Tab") return;
-      const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), input:checked");
+      const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), input[type=\"checkbox\"]:not([disabled]), input:checked");
       const first = controls[0], last = controls[controls.length - 1];
+      if (!first || !last) return;
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }} onClick={event => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}>
@@ -112,21 +179,63 @@ function DisplayOptions({ hideAudio = false }: { hideAudio?: boolean }) {
     return () => media.removeEventListener("change", update);
   }, []);
   if (!settings) throw new Error("DisplaySettingsProvider is required");
-  const effectiveTheme = settings.theme === "system" ? (systemDark ? "dark" : "light") : settings.theme;
+  const activeSettings = settings;
+  const effectiveTheme = activeSettings.theme === "system" ? (systemDark ? "dark" : "light") : activeSettings.theme;
+
+  function handleToggleAudio(checked: boolean) {
+    activeSettings.setAudio(checked, activeSettings.voice);
+    if (checked) activeSettings.previewVoice(activeSettings.voice);
+  }
+
+  function handleSelectVoice(nextVoice: Voice) {
+    activeSettings.setAudio(activeSettings.audioEnabled, nextVoice);
+    if (activeSettings.audioEnabled) activeSettings.previewVoice(nextVoice);
+  }
+
   return (
     <section className="display-settings">
       {!hideAudio && (
         <fieldset>
-          <legend>เสียงระหว่างฝึก</legend>
-          <label><input type="checkbox" checked={settings.audioEnabled} onChange={event => settings.setAudio(event.target.checked, settings.voice)} /> เปิดเสียง</label>
-          <div className="theme-options">
-            {(["male", "female"] as const).map(voice => (
-              <label key={voice}>
-                <input type="radio" name="training-voice" checked={settings.voice === voice} onChange={() => settings.setAudio(settings.audioEnabled, voice)} />
-                <span>{voice === "male" ? "เสียงชาย" : "เสียงหญิง"}</span>
-              </label>
-            ))}
+          <div className="voice-settings-head">
+            <legend>เสียงระหว่างฝึก</legend>
+            <label className="voice-settings-toggle">
+              <input
+                type="checkbox"
+                checked={settings.audioEnabled}
+                onChange={event => handleToggleAudio(event.target.checked)}
+              />
+              เปิดเสียง
+            </label>
           </div>
+          <div className="theme-options voice-options" data-disabled={!settings.audioEnabled}>
+            {(["male", "female"] as const).map(voice => {
+              const isPlaying = settings.playingVoice === voice;
+              return (
+                <label key={voice}>
+                  <input
+                    type="radio"
+                    name="training-voice"
+                    checked={settings.voice === voice}
+                    disabled={!settings.audioEnabled}
+                    onClick={() => handleSelectVoice(voice)}
+                    onChange={() => handleSelectVoice(voice)}
+                  />
+                  <span>
+                    <Volume2 size={18} aria-hidden="true" />
+                    {voice === "male" ? "เสียงชาย" : "เสียงหญิง"}
+                    {isPlaying ? "…" : ""}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="voice-settings-hint" data-playing={Boolean(settings.playingVoice)} aria-live="polite">
+            {!settings.audioEnabled
+              ? "ปิดเสียงระหว่างฝึกอยู่"
+              : settings.playingVoice
+                ? `กำลังเล่นตัวอย่าง${settings.playingVoice === "male" ? "เสียงชาย" : "เสียงหญิง"}…`
+                : "กดเลือกเสียงเพื่อฟังตัวอย่าง"}
+          </p>
         </fieldset>
       )}
       <fieldset>

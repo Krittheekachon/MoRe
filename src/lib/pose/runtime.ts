@@ -1,7 +1,18 @@
 import type { PosePoint } from "./types";
+import type { LightingQuality } from "./frame-lighting";
 import { defaultPoseModel, type PoseModel } from "./model-config";
 
-export type PoseFrame = { inferenceMs?: number; points: PosePoint[]; world: PosePoint[]; timestamp: number; at: number; width: number; height: number };
+export type PoseFrame = {
+  inferenceMs?: number;
+  points: PosePoint[];
+  world: PosePoint[];
+  timestamp: number;
+  at: number;
+  width: number;
+  height: number;
+  lighting?: LightingQuality;
+  refiner?: "webgpu" | "wasm" | "off";
+};
 export type PoseRuntime = { dispose: () => Promise<void> };
 
 export function openPoseRuntime(video: HTMLVideoElement, onFrame: (frame: PoseFrame) => void, onStatus: (status: "loading" | "ready" | "error") => void, model: PoseModel = defaultPoseModel): PoseRuntime {

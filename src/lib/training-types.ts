@@ -1,6 +1,6 @@
 export type TrainingExercise = {
   id: number; code: string; name: string; english: string; module: number; moduleName?: string;
-  view: string | null; supportsSide: boolean; tutorial: string | null;
+  view: string | null; supportsSide: boolean; tutorial: string | null; mediaKey?: string | null;
 };
 export type PlanCriteriaValues = {
   start: { min: number; max: number };
@@ -26,7 +26,7 @@ export type TrainingTemplate = {
   id: number; code: string; name: string; description: string | null; version: number; items: TrainingItem[];
 };
 export type PatientTrainingPlan = {
-  id: number; code: string; templateCode: string | null; templateId: number | null; name: string; startsAt: string | null; items: TrainingItem[];
+  id: number; code: string; templateCode: string | null; templateId: number | null; name: string; description: string | null; startsAt: string | null; items: TrainingItem[];
 };
 export type DailyTrainingItem = {
   id: number; planId: number; exercise: TrainingExercise; side: string | null;
@@ -43,7 +43,13 @@ export type DailyTraining = {
 };
 export type TrainingHistory = {
   week: { date: string; count: number }[];
-  recent: { id: number; date: string; exercise: string; reps: number; targetReps: number; seconds: number | null }[];
+  recent: { id: number; dailyId: number; date: string; exercise: string; side: string | null; reps: number; targetReps: number; seconds: number | null }[];
+  summary: {
+    weekReps: number;
+    weekCorrect: number;
+    totalRecordedDays: number;
+    totalSavedSets: number;
+  };
 };
 export function trainingHref(item: DailyTrainingItem, view: "guide" | "camera") {
   return `/patient/exercises/${encodeURIComponent(item.exercise.code)}/${view}?daily=${item.id}`;

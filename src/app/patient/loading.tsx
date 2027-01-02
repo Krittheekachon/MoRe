@@ -1,3 +1,5 @@
+import { CircularLoader } from "@/components/ui/circular-loader";
+
 export default function PatientLoading() {
-  return <main className="system-app"><p className="notice" role="status">กำลังโหลดข้อมูล…</p></main>;
+  return <CircularLoader label="กำลังโหลดข้อมูล…" />;
 }

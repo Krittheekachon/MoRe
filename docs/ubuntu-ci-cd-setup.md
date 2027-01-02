@@ -42,8 +42,9 @@ Ubuntu Server (only needs Docker + Runner + HTTPS tunnel; no Node/PM2/git build!
 - [`Dockerfile`](../Dockerfile) — Multi-stage production build (`deps` → `builder` → `migrator` & `runner`). Bakes SHA256-verified MediaPipe Full/Heavy models + WASM into `runner` and runs Next.js standalone as non-root user `nextjs`.
 - [`.dockerignore`](../.dockerignore) — Excludes `.env`, `.git`, `node_modules`, `.next`, tests, and local artifacts from Docker build context.
 - [`compose.prod.yml`](../compose.prod.yml) — Production Docker Compose stack (`db`, one-shot `migrate` under `ops` profile, and `web` bound to `127.0.0.1:3000`).
-- [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) — 3-stage pipeline: `ci` → `build-and-push` (GHCR) → `deploy` (self-hosted runner, gated by `ENABLE_UBUNTU_DEPLOY=true`).
-- [`scripts/deploy-docker.sh`](../scripts/deploy-docker.sh) — Pulls immutable `IMAGE_TAG` images, waits for PostgreSQL `healthy`, runs one-shot migrations + catalog seed, restarts `web`, verifies HTTP 200, and records `.last-deployed-tag`.
+- [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) — 4-stage pipeline: `changes` (`scripts/ci-detect-changes.sh`) → `ci` → selective `build-and-push` (GHCR, re-tags unchanged images without rebuilding) → `deploy` (self-hosted runner, gated by `ENABLE_UBUNTU_DEPLOY=true`).
+- [`scripts/ci-detect-changes.sh`](../scripts/ci-detect-changes.sh) — Classifies changed paths so docs/text-only edits skip heavy CI/Docker builds/deploy and single-service edits only rebuild the affected container image.
+- [`scripts/deploy-docker.sh`](../scripts/deploy-docker.sh) — Pulls immutable `IMAGE_TAG` images, waits for PostgreSQL `healthy`, runs an automatic pre-deploy DB backup (`scripts/backup-db.sh`), runs one-shot migrations + catalog seed, restarts `web` + `imu`, verifies HTTP 200, and records `.last-deployed-tag`.
 - [`scripts/backup-db.sh`](../scripts/backup-db.sh) — Daily gzipped PostgreSQL backup (`pg_dump`) with 14-day retention (`~/more-backups`).
 - *(Fallback)* [`scripts/deploy-ubuntu.sh`](../scripts/deploy-ubuntu.sh) and [`ecosystem.config.cjs`](../ecosystem.config.cjs) remain available if you ever need non-Docker PM2 deployment.
 
@@ -144,8 +145,14 @@ MORE_DEMO_MODE=0
    - Go to **Settings → Secrets and variables → Actions → Variables → New repository variable**:
      - `ENABLE_UBUNTU_DEPLOY` = `true`
      - *(Optional, only if not using `/srv/more`)* `UBUNTU_APP_DIR` = `/home/youruser/more`
+6. Protect `main` against accidental direct pushes (recommended):
+   - Go to **Settings → Branches → Add branch protection rule** (or **Settings → Rules → Rulesets**):
+     - Branch name pattern: `main`
+     - Enable **Require a pull request before merging**
+     - Enable **Require status checks to pass before merging** → select **`CI (Typecheck, Lint, Unit Tests, Build)`**
+     - Keep **Allow force pushes** disabled
 
-Now push to `main` (or trigger **Actions → CI/CD → Run workflow**). GitHub will build the Docker images, push them to GHCR, and automatically deploy them onto your Ubuntu server!
+Now merge a PR into `main` (or trigger **Actions → CI/CD → Run workflow**). GitHub will detect changed files, rebuild only affected Docker images, push them to GHCR, back up PostgreSQL, and automatically deploy onto your Ubuntu server!
 
 ---
 

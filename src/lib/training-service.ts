@@ -19,7 +19,7 @@ const templateRelations = {
   exercises: { orderBy: [{ sort_order: "asc" }, { id: "asc" }], include: { exercise: { include: exerciseRelations }, weekdays: true } },
 } satisfies Prisma.RehabilitationTemplateInclude;
 const planRelations = {
-  sourceTemplate: { select: { name_th: true, template_code: true } },
+  sourceTemplate: { select: { name_th: true, template_code: true, description: true } },
   exercises: { orderBy: { id: "asc" }, include: { exercise: { include: exerciseRelations }, weekdays: true, criteria: { include: { ranges: true } } } },
 } as const;
 type Template = Prisma.RehabilitationTemplateGetPayload<{ include: typeof templateRelations }>;
@@ -27,7 +27,7 @@ type Plan = Prisma.RehabilitationPlanGetPayload<{ include: typeof planRelations 
 type Exercise = Prisma.ExerciseGetPayload<{ include: typeof exerciseRelations }>;
 
 function exerciseDTO(exercise: Exercise): TrainingExercise {
-  return { id: exercise.id, code: exercise.code, name: exerciseDisplayName(exercise), english: exercise.name_en || "", module: exercise.module.module_number, moduleName: exercise.module.name_th, view: exercise.camera_view, supportsSide: exercise.supports_side_selection, tutorial: exercise.tutorial_steps };
+  return { id: exercise.id, code: exercise.code, name: exerciseDisplayName(exercise), english: exercise.name_en || "", module: exercise.module.module_number, moduleName: exercise.module.name_th, view: exercise.camera_view, supportsSide: exercise.supports_side_selection, tutorial: exercise.tutorial_steps, mediaKey: exercise.tutorial_media_key };
 }
 
 function validTemplate(template: Template) {
@@ -51,7 +51,7 @@ function templateDTO(template: Template): TrainingTemplate {
 
 function planDTO(plan: Plan): PatientTrainingPlan {
   const current = plan.exercises.filter(item => item.effective_to === null);
-  return { id: plan.id, code: plan.plan_code, templateCode: plan.sourceTemplate?.template_code ?? null, templateId: plan.source_template_id, name: plan.sourceTemplate?.name_th || plan.plan_code, startsAt: current.length ? new Date(Math.min(...current.map(item => item.effective_from.getTime()))).toISOString() : null,
+  return { id: plan.id, code: plan.plan_code, templateCode: plan.sourceTemplate?.template_code ?? null, templateId: plan.source_template_id, name: plan.sourceTemplate?.name_th || plan.plan_code, description: plan.sourceTemplate?.description ?? null, startsAt: current.length ? new Date(Math.min(...current.map(item => item.effective_from.getTime()))).toISOString() : null,
     items: plan.exercises.filter(item => item.effective_to === null).map(item => ({ id: item.id, exercise: exerciseDTO(item.exercise), side: item.selected_side, targetSets: item.target_sets, targetReps: item.target_reps_per_set, sessionsPerDay: item.sessions_per_day, schedule: item.schedule_type, weekdays: item.weekdays.map(day => day.weekday).sort(), instructions: item.instruction_override,
       ...(activeExerciseDefinitions[item.exercise.code] ? { criteria: effectivePlanCriteria(activeExerciseDefinitions[item.exercise.code], item.criteria?.ranges ?? [], item.criteria?.base_definition_version ?? activeExerciseDefinitions[item.exercise.code].definitionVersion) } : {}) })) };
 }
@@ -178,22 +178,65 @@ export async function readCameraAssignment(patientId: number, dailyId: number, c
   return assignment;
 }
 
+export async function readExerciseGuideInfo(patientId: number, code: string, now = new Date(), preview = false): Promise<DailyTrainingItem> {
+  now = await routineNow(patientId, now);
+  if (!preview) {
+    const daily = await readDailyTraining(patientId, now);
+    const match = daily.items.find(item => item.exercise.code === code);
+    if (match) return match;
+  }
+  if (code === demoExerciseCode && !cameraTestEnabled() && (!demoEnabled() || !await isDemoPatient(patientId))) {
+    throw new AccountError("โหมดทดสอบกล้องปิดอยู่", 422);
+  }
+  const exercise = await prisma.exercise.findFirst({
+    where: { code, is_active: true, module: { is_active: true } },
+    include: exerciseRelations,
+  });
+  if (!exercise) throw new AccountError("ไม่พบข้อมูลท่าฝึก", 404);
+  const planItem = preview ? undefined : (await readDailyTraining(patientId, now)).activePlan?.items.find(item => item.exercise.code === code);
+  const targetSets = planItem ? planItem.targetSets * planItem.sessionsPerDay * (planItem.side === "both" ? 2 : 1) : 0;
+  return {
+    id: 0,
+    planId: 0,
+    exercise: exerciseDTO(exercise),
+    side: planItem?.side ?? (exercise.supports_side_selection ? "both" : "none"),
+    targetSets,
+    targetReps: planItem?.targetReps ?? 0,
+    savedSets: 0,
+    completedSets: 0,
+    progressSets: 0,
+    status: "not_started",
+    instructions: planItem?.instructions ?? null,
+    canStart: false,
+  };
+}
+
 export async function readTrainingHistory(patientId: number, now = new Date()): Promise<TrainingHistory> {
   now = await routineNow(patientId, now);
   const daily = await readDailyTraining(patientId, now);
   const testDay = daily.items.length > 0 && daily.items.every(item => item.exercise.code === demoExerciseCode);
   const today = trainingDay(now).storedDate;
   const start = new Date(today.getTime() - 6 * 86400000);
-  const records = await prisma.exerciseSet.findMany({ where: { status: "saved", session: { dailyExercise: { exercise: { code: testDay ? demoExerciseCode : { not: demoExerciseCode } }, day: { patient_id: patientId, local_date: { gte: start, lte: today } } } } }, orderBy: [{ saved_at: "desc" }, { id: "desc" }], select: {
-    id: true, target_reps: true, elapsed_seconds: true, _count: { select: { repetitions: true } },
-    session: { select: { dailyExercise: { select: { exercise: { select: { name_th: true, code: true } }, day: { select: { local_date: true } } } } } },
-  } });
-  const recent = records.slice(0, 3).map(set => ({ id: set.id, date: set.session.dailyExercise.day.local_date.toISOString().slice(0, 10), exercise: exerciseDisplayName(set.session.dailyExercise.exercise), reps: set._count.repetitions, targetReps: set.target_reps, seconds: set.elapsed_seconds }));
+  const exerciseFilter = testDay ? demoExerciseCode : { not: demoExerciseCode };
+  const [records, allSaved] = await Promise.all([
+    prisma.exerciseSet.findMany({ where: { status: "saved", session: { dailyExercise: { exercise: { code: exerciseFilter }, day: { patient_id: patientId, local_date: { gte: start, lte: today } } } } }, orderBy: [{ saved_at: "desc" }, { id: "desc" }], select: {
+      id: true, target_reps: true, elapsed_seconds: true,
+      repetitions: { select: { selected_side: true, is_correct: true } },
+      session: { select: { cameraChecks: { orderBy: { id: "desc" }, take: 1, select: { selected_side: true } }, dailyExercise: { select: { id: true, selected_side: true, exercise: { select: { name_th: true, code: true } }, day: { select: { local_date: true } } } } } },
+    } }),
+    prisma.exerciseSet.findMany({ where: { status: "saved", session: { dailyExercise: { exercise: { code: exerciseFilter }, day: { patient_id: patientId } } } }, select: {
+      session: { select: { dailyExercise: { select: { day: { select: { local_date: true } } } } } },
+    } }),
+  ]);
+  const recent = records.slice(0, 3).map(set => ({ id: set.id, dailyId: set.session.dailyExercise.id, date: set.session.dailyExercise.day.local_date.toISOString().slice(0, 10), exercise: exerciseDisplayName(set.session.dailyExercise.exercise), side: set.repetitions[0]?.selected_side ?? set.session.cameraChecks[0]?.selected_side ?? set.session.dailyExercise.selected_side, reps: set.repetitions.length, targetReps: set.target_reps, seconds: set.elapsed_seconds }));
   const week = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10);
     return { date, count: records.filter(set => set.session.dailyExercise.day.local_date.toISOString().slice(0, 10) === date).length };
   });
-  return { week, recent };
+  const weekReps = records.reduce((sum, set) => sum + set.repetitions.length, 0);
+  const weekCorrect = records.reduce((sum, set) => sum + set.repetitions.filter(r => r.is_correct).length, 0);
+  const totalRecordedDays = new Set(allSaved.map(set => set.session.dailyExercise.day.local_date.toISOString().slice(0, 10))).size;
+  return { week, recent, summary: { weekReps, weekCorrect, totalRecordedDays, totalSavedSets: allSaved.length } };
 }
 
 export async function readRoutineHistory(patientId: number) {

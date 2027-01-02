@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { mutation } from "@/lib/account-http";
-import { registrationSession } from "@/lib/account-session";
+import { establishSession, registrationSession } from "@/lib/account-session";
 import { AccountError, choice, date, onlyFields, personalFields } from "@/lib/account-validation";
 import { limitAttempts } from "@/lib/account-rate-limit";
 import { allocatePatientHn } from "@/lib/patient-hn";
+import { notifyPatientFirstLogin } from "@/lib/notification-service";
 
 export async function POST(request: Request) {
   return mutation(request, async data => {
@@ -20,15 +21,19 @@ export async function POST(request: Request) {
       "unspecified",
     ]);
     const now = new Date();
+    let created: { id: number; password_hash: string; password_change_required: boolean };
     try {
-      await prisma.$transaction(async tx => {
+      created = await prisma.$transaction(async tx => {
         const hn = await allocatePatientHn(tx);
-        await tx.user.create({ data: {
-          role: "patient", login_name: null, password_hash: session.hash!, password_change_required: !!session.changeRequired,
-          display_name: Array.from(personal.full_name).slice(0, 100).join(""), created_at: now, updated_at: now,
-          patientProfile: { create: { ...personal, hn, stroke_type: stroke, stroke_diagnosed_on: diagnosed,
-            national_id_lookup: session.lookup!, national_id_encrypted: session.encryptedId!, updated_at: now } },
-        } });
+        return tx.user.create({
+          data: {
+            role: "patient", login_name: null, password_hash: session.hash!, password_change_required: !!session.changeRequired,
+            display_name: Array.from(personal.full_name).slice(0, 100).join(""), created_at: now, updated_at: now,
+            patientProfile: { create: { ...personal, hn, stroke_type: stroke, stroke_diagnosed_on: diagnosed,
+              national_id_lookup: session.lookup!, national_id_encrypted: session.encryptedId!, updated_at: now } },
+          },
+          select: { id: true, password_hash: true, password_change_required: true },
+        });
       }, { isolationLevel: "ReadCommitted" });
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "P2002") throw new AccountError("ไม่สามารถสมัครด้วยข้อมูลนี้ได้ กรุณาตรวจสอบข้อมูลหรือติดต่อสถานพยาบาล", 409);
@@ -40,6 +45,8 @@ export async function POST(request: Request) {
     delete session.changeRequired;
     session.completed = true;
     await session.save();
-    return { ok: true };
+    await notifyPatientFirstLogin(created.id);
+    await establishSession(created.id, created.password_hash);
+    return { ok: true, destination: created.password_change_required ? "/patient/change-password" : "/patient" };
   });
 }

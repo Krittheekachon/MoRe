@@ -2,47 +2,64 @@
 
 import { MoreLogo } from "@/components/ui/more-logo";
 import Link from "next/link";
-import { ArrowRight, Stethoscope, UserRound } from "lucide-react";
-import { DisplaySettings } from "@/components/app/display-settings";
+import { ArrowRight, Settings, Stethoscope, UserRound } from "lucide-react";
+import { useTrainingAudioSettings } from "@/components/app/display-settings";
 
 export function RoleChooser() {
+  const settings = useTrainingAudioSettings();
+
   return (
     <main className="role-page">
-      <section className="role-panel" aria-labelledby="role-heading">
-        <MoreLogo size="hero" className="role-logo" />
-
-        <header className="role-heading">
-          <p className="role-eyebrow">ระบบฟื้นฟูผู้ป่วยโรคหลอดเลือดสมอง</p>
-          <h1 id="role-heading">ยินดีต้อนรับ</h1>
-          <p className="role-question">กรุณาเลือกว่าคุณเป็นใคร</p>
+      <section className="role-stage" aria-labelledby="role-heading">
+        <header className="role-header">
+          <MoreLogo size="hero" className="role-logo" />
+          <h1 id="role-heading" className="role-title">
+            ระบบฟื้นฟูผู้ป่วยโรคหลอดเลือดสมอง
+          </h1>
         </header>
 
-        <div className="role-options">
+        <nav className="role-options" aria-label="เลือกประเภทผู้ใช้งาน">
           <Link href="/login" className="role-option role-option--patient">
-            <span className="role-icon"><UserRound size={30} aria-hidden="true" /></span>
+            <span className="role-option-head">
+              <span className="role-icon">
+                <UserRound size={26} strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <span className="role-arrow-badge" aria-hidden="true">
+                <ArrowRight className="role-arrow" size={18} strokeWidth={2.25} />
+              </span>
+            </span>
             <span className="role-text">
               <strong>ผู้ป่วย</strong>
               <small>สำหรับผู้ที่ฝึกฟื้นฟูกับ MoRe</small>
             </span>
-            <ArrowRight className="role-arrow" size={26} aria-hidden="true" />
           </Link>
 
           <Link href="/doctor/login" className="role-option role-option--staff">
-            <span className="role-icon"><Stethoscope size={30} aria-hidden="true" /></span>
+            <span className="role-option-head">
+              <span className="role-icon">
+                <Stethoscope size={26} strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <span className="role-arrow-badge" aria-hidden="true">
+                <ArrowRight className="role-arrow" size={18} strokeWidth={2.25} />
+              </span>
+            </span>
             <span className="role-text">
               <strong>บุคลากรทางการแพทย์</strong>
               <small>สำหรับแพทย์และนักกายภาพ</small>
             </span>
-            <ArrowRight className="role-arrow" size={26} aria-hidden="true" />
           </Link>
-        </div>
+        </nav>
 
-        <p className="role-help">ไม่แน่ใจ? สอบถามเจ้าหน้าที่ที่ดูแลคุณได้เลย</p>
+        <button
+          type="button"
+          className="role-settings-pill"
+          aria-haspopup="dialog"
+          onClick={event => settings.open(event.currentTarget)}
+        >
+          <Settings size={18} aria-hidden="true" />
+          <span>ปรับการแสดงผลและเสียง</span>
+        </button>
       </section>
-
-      <p className="role-footer">MoRe · ระบบฟื้นฟูผู้ป่วยโรคหลอดเลือดสมอง</p>
-
-      <div className="role-settings"><DisplaySettings /></div>
     </main>
   );
 }

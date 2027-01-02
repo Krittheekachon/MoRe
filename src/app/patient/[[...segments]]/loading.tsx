@@ -1,1 +1,5 @@
-export default function Loading() { return <div className="panel" style={{padding:24}} role="status">กำลังโหลดข้อมูลผู้ป่วย…</div>; }
+import { CircularLoader } from "@/components/ui/circular-loader";
+
+export default function Loading() {
+  return <CircularLoader label="กำลังโหลดข้อมูล…" />;
+}

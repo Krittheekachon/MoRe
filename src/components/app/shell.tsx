@@ -8,6 +8,7 @@ import { CalendarDays, Home, UserRound, UsersRound, ClipboardList, ArrowLeft, Se
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDemo } from "./demo-provider";
 import { LogoutButton } from "./logout-button";
+import { DisplaySettings, useTrainingAudioSettings } from "./display-settings";
 import type { PatientProfile } from "@/lib/demo-data";
 import { NavDebug } from "./nav-debug";
 
@@ -15,6 +16,7 @@ function PatientShell({ children, doctor = false, patientProfile, demo = false }
   const path = usePathname();
   const cameraPage = /\/exercises\/[^/]+\/camera$/.test(path);
   const { profiles } = useDemo();
+  const displaySettings = useTrainingAudioSettings();
   const patient = patientProfile || profiles[0];
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -41,14 +43,33 @@ function PatientShell({ children, doctor = false, patientProfile, demo = false }
       <Link className="app-brand" href={doctor ? "/doctor" : "/patient"}><MoreLogo size="navigation" tagline /></Link>
       <span className="app-role">{doctor ? "แพทย์ / นักกายภาพ" : "ผู้ป่วย"}</span>
       {demo && <span className="demo-label" aria-label="DEMO สังเคราะห์">DEMO<span className="demo-label-detail"> สังเคราะห์</span></span>}
-      <div className="app-logout"><LogoutButton compact={doctor} destination={doctor ? "/doctor/login" : "/"} /></div>
+      <div className="app-logout">
+        {!doctor && <DisplaySettings className="mobile-topbar-settings" />}
+        <LogoutButton compact={doctor} destination={doctor ? "/doctor/login" : "/"} />
+      </div>
     </header>
     <aside className="app-sidebar">
       {!doctor && <Link className="app-brand sidebar-brand" href="/patient"><MoreLogo size="navigation" tagline /></Link>}
       <nav ref={navigationRef} id="workspace-navigation" className="app-navigation" data-open={menuOpen} aria-label={doctor ? "เมนูแพทย์" : "เมนูผู้ป่วย"} onKeyDown={event => { if (event.key === "Escape") { setMenuOpen(false); menuRef.current?.focus(); } }}>
-      {nav.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenuOpen(false)} aria-current={(href === "/doctor" ? path === href || path.startsWith("/doctor/patients/") : href === "/patient" ? path === href : path.startsWith(href)) ? "page" : undefined}><Icon size={20} /><span>{label}</span></Link>)}
+      {nav.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenuOpen(false)} aria-current={(href === "/doctor" ? path === href || path.startsWith("/doctor/patients/") : href === "/patient" ? path === href : href === "/patient/exercises" ? path.startsWith(href) || path === "/patient/plan" : path.startsWith(href)) ? "page" : undefined}><Icon size={20} /><span>{label}</span></Link>)}
     </nav>
-      {!doctor && <div className="sidebar-footer"><Link className="sidebar-patient" href="/patient/profile"><span className="patient-avatar"><UserRound size={22} /></span><span><strong>{patient.full_name}</strong><small>ผู้ป่วย{patient.hn && ` · ${patient.hn}`}</small></span></Link></div>}
+      {!doctor && (
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="sidebar-display-btn"
+            aria-haspopup="dialog"
+            onClick={event => displaySettings.open(event.currentTarget)}
+          >
+            <Settings size={20} aria-hidden="true" />
+            <span>การแสดงผลและเสียง</span>
+          </button>
+          <Link className="sidebar-patient" href="/patient/profile">
+            <span className="patient-avatar"><UserRound size={22} /></span>
+            <span><strong>{patient.full_name}</strong><small>ผู้ป่วย{patient.hn && ` · ${patient.hn}`}</small></span>
+          </Link>
+        </div>
+      )}
     </aside>
     <main id="workspace-content" tabIndex={-1} className="app-main">{children}</main>
   </div>;
